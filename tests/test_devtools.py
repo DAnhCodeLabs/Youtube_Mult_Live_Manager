@@ -337,6 +337,8 @@ class FirstInstallTests(unittest.TestCase):
         self.assertFalse([line for line in commands if "errorlevel 1" in line.lower()])
         self.assertLess(launcher.index("call :ucrt"), launcher.index("dev.py setup"))
         self.assertIn("KB2999226", launcher)
+        self.assertFalse([line for line in commands if "wusa" in line])  # needs a service many VPS disable
+        self.assertIn(r"System32\expand.exe", launcher)  # not Git's unrelated expand
 
     def test_unknown_publisher_root_falls_back_to_the_pinned_archive(self):
         from build import private_runtime

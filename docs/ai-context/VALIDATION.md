@@ -5,8 +5,8 @@
 ### 1.8.0 first real VPS (Windows PowerShell 4 era, taken for Server 2012 R2) — 2026-12-22
 
 - Failure reported by the operator: run.bat printed only "The system cannot find the path specified." and then could not find `.venv\Scripts\pythonw.exe`. Cause: without the Universal C Runtime the extracted python.exe ends with 0xC0000135; `if errorlevel 1` does not catch negative codes (reproduced), so setup was taken for finished.
-- Fix: exit codes are compared with 0; when `System32\ucrtbase.dll` is absent run.bat installs Microsoft's KB2999226 (pinned SHA-256, administrator prompt) before anything else and says when a restart or KB2919355 is needed. A publisher root unknown to an old Windows falls back to comparing the interpreter with the pinned archive.
-- Simulated on Windows 11 with the real run.bat (restart needed, update refused, unloadable Python, install without curl/tar). The update itself and the rest of the setup on that VPS are still to be confirmed there.
+- Fix: exit codes are compared with 0; when `System32\ucrtbase.dll` is absent run.bat installs Microsoft's KB2999226 (pinned SHA-256, administrator prompt) before anything else and says when a restart is needed. A publisher root unknown to an old Windows falls back to comparing the interpreter with the pinned archive.
+- Simulated on Windows 11 with the real run.bat (restart needed, update refused, unloadable Python, install without curl/tar). The VPS then confirmed the missing runtime, and wusa.exe failed with 1058 (Windows Update service disabled), so the package is now extracted and installed with DISM, which does not use that service; its manifest requires only 6.3.9600.16384, not KB2919355. The DISM installation itself still has to be confirmed there.
 
 ### 1.8.0 endurance — 2026-12-22
 

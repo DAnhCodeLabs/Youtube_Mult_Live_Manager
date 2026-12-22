@@ -3,7 +3,7 @@
   "auditedAt": "2026-12-22",
   "description": "Architecture-relevant source baseline; excludes generated artifacts, binaries, dependencies, secrets and runtime data.",
   "sourceFileCount": 104,
-  "aggregateSha256": "bf0062ced3ae6e1872881658fd183033b0dd723b53d5e36645aa8a0fa85db5d6",
+  "aggregateSha256": "3d5bddc74ba4f1f99673a3b692800a2b2f4e62ba0c6057e66478ae2deb04da0f",
   "files": {
     ".gitignore": "02ba5eabf2dec5b7ea15c0a9972c4aa5009a8139870bfad9818c5242c533f575",
     "README.md": "9f2d2eccc67452a5f649dcc2c420140515e0178c0dc02bbb7a8b2dba8ac56dc9",
@@ -93,7 +93,7 @@
     "manage.py": "00e90db57e2186024a6d371dd5e099f4f2067751980ec34f390741dbdf9615fa",
     "pyproject.toml": "e0168ee3eddb7a19baa6a0313babba2351b9e211bf9e3b6b677cdf00c4996974",
     "requirements-ui.txt": "d67a8ed6d80283e31c7225ac307147de686c5254c6e204953f75c1b21e512948",
-    "run.bat": "e8a965b81006226597173404522db26147b2024f3969edfc381baa0593a53b30",
+    "run.bat": "33d7876e17ca5eee76937d8720de2f88656191d8dec1c200eec27e978adff335",
     "streamnexa_ui/__init__.py": "7e2370486cad3aedbed5fa7875e77c7c917b01bc5a3cf3461e9df0c0bb7c9313",
     "streamnexa_ui/__main__.py": "397a7f6a4ca44f9482bef12f0c6096850eb35b92bdc01b3585c4d92f35a98a84",
     "streamnexa_ui/app.py": "e729078a669b7bef73300b8a31517c1789c6f29a8c81d1707a204f3a31fbfb12",
@@ -106,7 +106,7 @@
     "streamnexa_ui/widgets.py": "182318360a610dc5c3873359cec05e52758ebf5f895e9a594fb0bb08565d800d",
     "tests/__init__.py": "5c076e2ed11ffe830306d89a0f06da6b4bba584470b56d1738d07b8f2a2e6b17",
     "tests/test_client.py": "c01fa4275b8bf8c4aa8aa04e629b8cf8dade7b1a8e8896c530c3b0d34abaa25c",
-    "tests/test_devtools.py": "55fd210345982220c8488f5696fb380b1fbb8254721cdd54392b7d2d16c11e91",
+    "tests/test_devtools.py": "2c604911cd7dc706031a2fcb1d0187db0a58073b6a957a1a0392899a8108b0c5",
     "tests/test_packaging.py": "84599a3aa4e3634b4f79ff8e0fd500ce909af5649aa8d0ca45c77666c4fe3128",
     "tests/test_qt_ui.py": "f6893aecec0cc9aad4575ba7e0eba939e523ab774616959449d4e7d48c027ca0"
   }

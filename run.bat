@@ -57,7 +57,11 @@ set "PKG=.runtime\Windows8.1-KB2999226-x64.msu"
 set "URL=https://download.microsoft.com/download/D/1/3/D13E3150-3BB2-4B22-9D8A-47EE2D609FFF/Windows8.1-KB2999226-x64.msu"
 set "SHA=9f707096c7d279ed4bc2a40ba695efac69c20406e0ca97e2b3e08443c6381d15"
 call :fetch || exit /b 1
-powershell -NoProfile -Command "$q=[char]34; $f=Join-Path $pwd $env:PKG; try { exit (Start-Process wusa.exe -ArgumentList ($q + $f + $q + ' /quiet /norestart') -Verb RunAs -Wait -PassThru).ExitCode } catch { exit 1 }"
+rem DISM installs the package itself: wusa.exe needs the Windows Update service, which many VPS
+rem images disable (error 1058). Full paths: Git has its own expand on some machines.
+set "CAB=.runtime\Windows8.1-KB2999226-x64.cab"
+"%SystemRoot%\System32\expand.exe" -F:Windows8.1-KB2999226-x64.cab "%PKG%" ".runtime" >nul || exit /b 1
+powershell -NoProfile -Command "$q=[char]34; $f=Join-Path $pwd $env:CAB; try { exit (Start-Process (Join-Path $env:SystemRoot 'System32\dism.exe') -ArgumentList ('/Online /Add-Package /NoRestart /PackagePath:' + $q + $f + $q) -Verb RunAs -Wait -PassThru).ExitCode } catch { exit 1 }"
 set "CODE=%ERRORLEVEL%"
 if exist "%SystemRoot%\System32\ucrtbase.dll" exit /b 0
 echo.
@@ -65,7 +69,8 @@ if "%CODE%"=="3010" (
   echo Windows needs one restart to finish this update. Restart, then open run.bat again.
 ) else (
   echo The update could not be installed: code %CODE%.
-  echo Install all pending Windows updates first ^(KB2919355 is required^), restart, then open run.bat again.
+  echo Restart Windows and open run.bat again. If it still fails, send the last lines of
+  echo %SystemRoot%\Logs\DISM\dism.log
 )
 exit /b 1
 
