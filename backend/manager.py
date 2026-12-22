@@ -66,8 +66,11 @@ def late_budget_seconds(config) -> float:
     return float(config.recovery_timeout_seconds)
 
 
+# The machine was too busy to answer; this says nothing about the video, so a live retries.
+TRANSIENT_PROBE_CODES = {"MEDIA_PROBE_TIMEOUT", "FFPROBE_START_FAILED"}
 TRANSITION_MESSAGES = {"next": "chuyển sang video kế tiếp", "slow": "nối lại vì tốc độ phát thấp"}
 HARD_STOP_RESERVE_SECONDS = 5.0
+JOB_EXIT_GRACE_SECONDS = 1.0
 
 
 def serialized_stream(operation):
@@ -681,6 +684,8 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
             try:
                 return await self._prepare(stream, current_only=True)
             except MediaProbeError as exc:
+                if exc.code in TRANSIENT_PROBE_CODES:
+                    raise  # retry the same video; skipping it would lose content
                 # One missing or changed video must not end a 24/7 list: skip it, keep the session.
                 stream.playlist_skips += 1
                 await self._log(f"{stream.config.name}: bỏ qua video {Path(self._playlist_current_path(stream)).name} — {exc}",
@@ -733,6 +738,10 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         try:
             media, plan = await self._prepare_for_launch(stream)
         except MediaProbeError as exc:
+            if exc.code in TRANSIENT_PROBE_CODES:
+                await self._schedule_retry(stream, str(exc), error_class=exc.code)
+                await self._emit_state()
+                raise BusinessError(exc.code, str(exc)) from exc
             self._clear_intent(stream)
             stream.status = "Error"
             await self._emit_state()
@@ -777,7 +786,7 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
                     self.ffmpeg_path.with_name("ffprobe.exe" if self.ffmpeg_path.suffix.lower() == ".exe" else "ffprobe"),
                     Path(config.video), stream.once_source, stream.source_cursor_frame)
             except MediaProbeError as exc:
-                await self._schedule_retry(stream, str(exc), permanent=True, error_class=exc.code)
+                await self._schedule_retry(stream, str(exc), permanent=exc.code not in TRANSIENT_PROBE_CODES, error_class=exc.code)
                 raise BusinessError(exc.code, str(exc)) from exc
             stream.attempt_video_frames = 0
             stream.planned_end_at = datetime.now() + timedelta(microseconds=stream.once_source.duration_us - stream.once_source.position_us(stream.attempt_source_frame))
@@ -844,6 +853,11 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
             self.log_dir.mkdir(parents=True, exist_ok=True)
             log_path.write_bytes(b"")
         except OSError as exc:
+            if stream.session_started_at is not None:
+                # A live in progress outlives a momentary disk problem; only a first start reports it as final.
+                await self._schedule_retry(stream, f"Không thể tạo file log FFmpeg: {exc}")
+                await self._emit_state()
+                raise BusinessError("LOG_CREATE_FAILED", "Không thể tạo file log FFmpeg; hệ thống sẽ thử lại.") from exc
             self._clear_intent(stream)
             stream.status = "Error"
             stream.retry_at = None
@@ -885,12 +899,17 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         try:
             self.process_job.assign(process.pid)
         except OSError as exc:
-            await self._terminate_process(process)
-            self._clear_intent(stream)
-            stream.status = "Error"
-            await self._emit_state()
-            await self._lifecycle(stream, "failed", reason="Không thể quản lý an toàn tiến trình FFmpeg trên Windows.")
-            raise BusinessError("FFMPEG_JOB_FAILED", f"Không thể bảo vệ tiến trình FFmpeg: {exc}") from exc
+            # Windows refuses a process that has already exited: there is nothing left to protect and
+            # the watcher below judges that exit like any other. One that still runs unprotected could
+            # outlive the engine, so it is stopped and the launch retried, never the live given up.
+            deadline = time.monotonic() + JOB_EXIT_GRACE_SECONDS
+            while process.returncode is None and time.monotonic() < deadline:
+                await asyncio.sleep(0.05)
+            if process.returncode is None:
+                await self._terminate_process(process)
+                await self._schedule_retry(stream, f"Không thể bảo vệ tiến trình FFmpeg: {exc}")
+                await self._emit_state()
+                raise BusinessError("FFMPEG_JOB_FAILED", f"Không thể bảo vệ tiến trình FFmpeg: {exc}") from exc
 
         stream.process = process
         stream.status = "Live"
@@ -1331,6 +1350,9 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
             await self._complete_stream(stream, reason="Đã phát hết một lượt danh sách video.")
             return
         stream.playlist_skips = 0
+        # A video played to its end proves the link: short videos never reach STABLE_ATTEMPT_SECONDS, and
+        # without this their back-off would climb to 60 s over hours of unrelated short outages.
+        stream.retry_streak = 0
         count = len(stream.config.playlist)
         upcoming = Path(self._playlist_current_path(stream)).name
         pass_text = f" (lượt {stream.playlist_pass + 1})" if stream.playlist_position == 0 and stream.playlist_pass else ""
@@ -1575,6 +1597,15 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
                 await self._schedule_retry(stream, str(exc))
                 await self._emit_state()
             await self._log(f"{stream.config.name}: {exc}", level="ERROR")
+        except Exception as exc:
+            await self._retry_abandoned_launch(stream, exc)
+            raise
+
+    async def _retry_abandoned_launch(self, stream: RuntimeStream, exc: Exception) -> None:
+        """An unexpected error must not leave a live that nothing will ever start again."""
+        if stream.status == "Live" and stream.process is None and not stream.stop_requested and not self.closing:
+            await self._schedule_retry(stream, f"Lỗi nội bộ khi khởi chạy ({type(exc).__name__})")
+            await self._emit_state()
 
     async def close(self, *, preserve_sessions: bool = False) -> None:
         self.closing = True

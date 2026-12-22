@@ -12,9 +12,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from backend import manager as manager_module
 from backend.config_store import ConfigStore
 from backend.manager import BusinessError, StreamManager
-from backend.media import AudioStream, MediaInfo, VideoStream
+from backend.media import AudioStream, MediaInfo, MediaProbeError, VideoStream
 from backend.models import StreamConfig, ValidationError, duration_seconds, format_start_at
 from backend.resource_guard import MIB, ProcessMemory, ResourceCapacityError, SystemMemory
 
@@ -555,28 +556,85 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(runtime.process)
         self.assertEqual(runtime.status, "Ready")
 
-    async def test_job_assignment_failure_is_emitted_as_error_state(self) -> None:
+    async def test_unprotected_ffmpeg_is_stopped_and_the_live_retried(self) -> None:
+        # Found by a 60-minute soak: one momentary failure here ended a live for good.
         stream = await self.manager.add(self.config(run247=True))
         runtime = self.manager.streams[stream["id"]]
-        with (
-            patch(
-                "backend.manager.build_ffmpeg_args",
-                return_value=["-c", "import sys; raise SystemExit(0 if sys.stdin.readline().strip() == 'q' else 3)"],
-            ),
-            patch.object(self.manager.process_job, "assign", side_effect=OSError("job unavailable")),
-        ):
+        script = ["-c", "import sys; raise SystemExit(0 if sys.stdin.readline().strip() == 'q' else 3)"]
+        with patch("backend.manager.build_ffmpeg_args", return_value=script), \
+             patch.object(manager_module, "JOB_EXIT_GRACE_SECONDS", 0.2), \
+             patch.object(self.manager.process_job, "assign", side_effect=OSError("job unavailable")):
             with self.assertRaises(BusinessError) as raised:
                 await self.manager._launch(runtime)
         self.assertEqual(raised.exception.code, "FFMPEG_JOB_FAILED")
-        self.assertEqual(runtime.status, "Error")
-        emitted = [
-            item["status"]
-            for event, payload in self.events
-            if event == "state"
-            for item in payload["streams"]
-            if item["id"] == runtime.id
-        ]
-        self.assertEqual(emitted[-1], "Error")
+        self.assertEqual(runtime.status, "Retrying")
+        self.assertIsNone(runtime.process)  # nothing keeps running without protection
+        emitted = [item["status"] for event, payload in self.events if event == "state"
+                   for item in payload["streams"] if item["id"] == runtime.id]
+        self.assertEqual(emitted[-1], "Retrying")
+
+    async def test_ffmpeg_that_exits_before_protection_is_judged_like_any_exit(self) -> None:
+        stream = await self.manager.add(self.config(run247=True))
+        runtime = self.manager.streams[stream["id"]]
+        with patch("backend.manager.build_ffmpeg_args", return_value=["-c", "raise SystemExit(1)"]), \
+             patch.object(manager_module, "JOB_EXIT_GRACE_SECONDS", 10), \
+             patch.object(self.manager.process_job, "assign", side_effect=PermissionError(5, "exited")):
+            await self.manager._launch(runtime)
+            await asyncio.wait_for(runtime.watch_task, timeout=5)
+        self.assertEqual(runtime.status, "Retrying")
+
+    async def test_busy_machine_never_condemns_or_skips_a_video(self) -> None:
+        stream = await self.manager.add(self.config(run247=True))
+        runtime = self.manager.streams[stream["id"]]
+        for code, status in (("MEDIA_PROBE_TIMEOUT", "Retrying"), ("FFPROBE_START_FAILED", "Retrying"),
+                             ("VIDEO_CODEC_UNSUPPORTED", "Error")):
+            with self.subTest(code=code):
+                runtime.status = "Retrying"
+                with patch.object(self.manager, "_prepare", side_effect=MediaProbeError(code, "x")):
+                    with self.assertRaises(BusinessError):
+                        await self.manager._launch(runtime)
+                self.assertEqual(runtime.status, status)
+        runtime.config.playlist = [runtime.config.video] * 3
+        runtime.playlist_order, runtime.playlist_position = [0, 1, 2], 1
+        with patch.object(self.manager, "_prepare", side_effect=MediaProbeError("MEDIA_PROBE_TIMEOUT", "x")):
+            with self.assertRaises(MediaProbeError):
+                await self.manager._prepare_for_launch(runtime)
+        self.assertEqual((runtime.playlist_position, runtime.playlist_skips), (1, 0))
+
+    async def test_log_file_problem_only_ends_a_live_that_never_started(self) -> None:
+        stream = await self.manager.add(self.config(run247=True))
+        runtime = self.manager.streams[stream["id"]]
+        blocker = Path(self.temporary.name) / "blocked"
+        blocker.write_text("file", encoding="utf-8")
+        self.manager.log_dir = blocker
+        runtime.session_started_at = datetime.now()
+        with self.assertRaises(BusinessError):
+            await self.manager._launch(runtime)
+        self.assertEqual(runtime.status, "Retrying")
+
+    async def test_finished_playlist_video_resets_the_retry_back_off(self) -> None:
+        stream = await self.manager.add(self.config(run247=True))
+        runtime = self.manager.streams[stream["id"]]
+        runtime.config.playlist = [runtime.config.video] * 3
+        runtime.playlist_order, runtime.playlist_position = [0, 1, 2], 0
+        runtime.retry_streak, runtime.status = 5, "Live"
+        await self.manager._next_playlist_item(runtime)
+        self.assertEqual((runtime.playlist_position, runtime.retry_streak), (1, 0))
+        runtime.attempt_started_at = time.monotonic() - 8  # a short video, cut in the middle
+        await self.manager._schedule_retry(runtime, "network")
+        self.assertLess(runtime.retry_at_monotonic - time.monotonic(), 3.1)
+
+    async def test_unexpected_error_in_a_hand_over_or_recovery_is_retried(self) -> None:
+        stream = await self.manager.add(self.config(run247=True))
+        runtime = self.manager.streams[stream["id"]]
+        runtime.status, runtime.transition_pending = "Live", "next"
+        with patch.object(self.manager, "_launch", side_effect=RuntimeError("surprise")):
+            with self.assertRaises(RuntimeError):
+                await self.manager._activate_due(runtime, manager_module.TRANSITION_MESSAGES["next"])
+            self.assertEqual(runtime.status, "Retrying")
+            runtime.status = "Ready"
+            await self.manager._recover_stream(runtime)
+            self.assertEqual(runtime.status, "Retrying")
 
     async def test_lifecycle_reason_redacts_stream_key(self) -> None:
         stream = await self.manager.add(self.config(run247=True))

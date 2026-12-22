@@ -235,3 +235,8 @@ class SessionRecoveryMixin:
             await self._launch(stream)
         except BusinessError as exc:
             await self._log(f"{stream.config.name}: khôi phục thất bại: {exc}", level="ERROR", category="lifecycle")
+        except Exception as exc:
+            # Right after a reboot anything can be briefly unavailable; the live must not be forgotten.
+            if stream.process is None and not self.closing:
+                await self._schedule_retry(stream, f"Lỗi nội bộ khi khôi phục ({type(exc).__name__})")
+                await self._emit_state()

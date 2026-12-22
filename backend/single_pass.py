@@ -55,16 +55,22 @@ class SourceSnapshot:
 
 
 async def _probe(ffprobe: Path, path: Path, *arguments: str, timeout: float = 90) -> dict:
-    process = await asyncio.create_subprocess_exec(
-        str(ffprobe), "-v", "error", *arguments, "-of", "json", str(path),
-        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+    try:
+        process = await asyncio.create_subprocess_exec(
+            str(ffprobe), "-v", "error", *arguments, "-of", "json", str(path),
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+    except OSError as exc:
+        raise MediaProbeError("FFPROBE_START_FAILED", f"Không thể chạy ffprobe: {exc}") from exc
     try:
         output, error = await asyncio.wait_for(process.communicate(), timeout)
-    except (asyncio.CancelledError, asyncio.TimeoutError):
+    except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
         if process.returncode is None:
             process.kill()
         await process.wait()
+        if isinstance(exc, asyncio.TimeoutError):
+            # A busy machine, not a verdict about the video: callers may retry this code.
+            raise MediaProbeError("MEDIA_PROBE_TIMEOUT", "Đọc thông tin video quá thời gian cho phép.") from exc
         raise
     if process.returncode or error.strip():
         raise MediaProbeError("ONCE_SOURCE_INVALID", "Không xác minh được timeline video một lượt; nguồn có lỗi đọc.")

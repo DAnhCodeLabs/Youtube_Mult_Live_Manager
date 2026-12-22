@@ -87,7 +87,7 @@ Scheduled/retry activations are individually tracked tasks; the tick loop does n
 6. A `running` recovery intent is committed **before** FFmpeg spawn.
 7. FFmpeg loops the source in legacy modes; once uses stream_loop=0, no output -t, strict decode-error handling and a verified preceding-keyframe input seek on recovery. Both pace with `-re`, copies video, re-encodes AAC audio, emits progress to stdout, technical log to a bounded file, and sends FLV to YouTube RTMPS.
 8. Progress updates cumulative `session_media_sent_us` across attempts and periodically checkpoints it. A clean exit/progress end does not imply completion unless the target media clock has been reached.
-9. Recoverable exit/stall schedules backoff `(2,5,10,20,30,60)` seconds plus jitter. Permanent media/auth/config failures terminate as Error.
+9. Recoverable exit/stall schedules backoff `(2,5,10,20,30,60)` seconds plus jitter. Permanent media/auth/config failures terminate as Error. A momentary machine problem is never permanent: ffprobe timeouts/start failures (`TRANSIENT_PROBE_CODES`), a failed Job Object assignment, a log file that cannot be created during a session and any unexpected error in a hand-over or recovery all retry the same video.
 10. Stop attempts FFmpeg `q`, then terminate, then kill. A Windows Job Object removes orphaned owned FFmpeg processes if the engine exits.
 
 Timed-loop sessions maintain three distinct time concepts:

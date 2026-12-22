@@ -2,6 +2,13 @@
 
 ## Current version: 1.8.0 — 2026-12-22 (source; not packaged yet)
 
+### 1.8.0 endurance — 2026-12-22
+
+- Soak 1 (60 min, 5 lives, 14 drops, real daemon/FFmpeg, loopback ingest): two timed lives 3600.1/3600 s, engine private memory 32–37 MB with no growth, no traceback. **It found a defect:** at minute 47 the machine stalled during a playlist hand-over, FFmpeg exited before `AssignProcessToJobObject` (error 5), and the live was ended as a permanent error.
+- Fix: momentary launch problems always retry (Job Object assignment, ffprobe timeout/start, log file during a session, unexpected errors in hand-over or recovery); a busy probe no longer skips a playlist video. A finished playlist video also resets the retry back-off, which short videos could never do (seen in soak 2: waits had climbed to 60 s).
+- Soak 2 (after the first fix, before the back-off change; 30 min of media in 38 min, 6 lives, 997 connections, 40 killed FFmpeg, 11 drops, 9 CPU bursts): every live ended normally, none went to Error. Timed lives +1.0…+5.7 s; a 28-video single pass +12.8 s over its many interruptions (about a second replayed each time). Engine private memory at most 39 MB.
+- Regressions: `test_manager.py` (unprotected FFmpeg, early exit, busy machine, log file, unexpected error, back-off reset).
+
 ### 1.8.0 unattended operation from source — 2026-12-22
 
 - The first run.bat installation offers the background task once (`dev.py autostart`, elevation through `shell_execute_elevated`). Trial on a clean copy: the supervisor started the engine in 3 s, a killed engine was back in 1.4 s, the app attached to that same engine and closing it left the engine running. The elevation prompt, the registered SYSTEM task and a real reboot were **not** exercised (they change Windows and need the operator); the task XML is validated by Task Scheduler in memory.
