@@ -1,0 +1,99 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="StreamNexa"
+           Manufacturer="StreamNexa"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="D03A6938-B5F8-4E02-A651-D706083854B0"
+           Scope="perMachine"
+           InstallerVersion="500"
+           Compressed="yes">
+    <!-- Per-machine x64 MSI: safe major upgrade, never a downgrade. -->
+    <MajorUpgrade DowngradeErrorMessage="A newer version of StreamNexa is already installed." />
+    <Launch Condition="VersionNT64 AND VersionNT64 &gt;= 603"
+            Message="StreamNexa requires Windows Server 2012 R2 Desktop Experience or Windows 10/11 x64." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <SummaryInformation Description="StreamNexa V$(var.ProductVersion) enterprise livestream control plane" />
+
+    <Icon Id="StreamNexa.exe" SourceFile="$(sys.SOURCEFILEDIR)assets\streamnexa.ico" />
+    <Property Id="ARPPRODUCTICON" Value="StreamNexa.exe" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="StreamNexa">
+        <Component Id="MainExecutable" Guid="3628D2C2-6E80-42B2-937F-8F911C158A5D">
+          <File Id="MainExecutableFile" Source="!(bindpath.Payload)\StreamNexa.exe" KeyPath="yes">
+            <Shortcut Id="StartMenuStreamNexa"
+                      Directory="ApplicationProgramsFolder"
+                      Name="StreamNexa"
+                      Description="Open StreamNexa"
+                      Advertise="yes"
+                      WorkingDirectory="INSTALLFOLDER"
+                      Icon="StreamNexa.exe" />
+            <Shortcut Id="DesktopStreamNexa"
+                      Directory="DesktopFolder"
+                      Name="StreamNexa"
+                      Description="Open StreamNexa"
+                      Advertise="yes"
+                      WorkingDirectory="INSTALLFOLDER"
+                      Icon="StreamNexa.exe" />
+          </File>
+          <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="COMPANYDATADIR" Name="StreamNexa">
+        <Component Id="DataDirectory" Guid="A49FC04E-2B58-4494-8C04-7DE30FB9280B" Permanent="yes" NeverOverwrite="yes">
+          <CreateFolder>
+            <util:PermissionEx User="Users"
+                               GenericRead="yes"
+                               Traverse="yes"
+                               Inheritable="no" />
+          </CreateFolder>
+          <RegistryValue Root="HKLM" Key="Software\StreamNexa" Name="DataVersion" Type="string" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="StreamNexa" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <CustomAction Id="InstallEngineTask"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]resources\taskctl\streamnexa-taskctl.exe&quot; install"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="check" />
+    <CustomAction Id="RollbackEngineTask"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]resources\taskctl\streamnexa-taskctl.exe&quot; uninstall"
+                  Execute="rollback"
+                  Impersonate="no"
+                  Return="ignore" />
+    <CustomAction Id="UninstallEngineTask"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]resources\taskctl\streamnexa-taskctl.exe&quot; uninstall"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="RollbackEngineTask" Before="InstallEngineTask" Condition="NOT Installed" />
+      <Custom Action="InstallEngineTask" After="InstallFiles" Condition="NOT Installed" />
+      <Custom Action="UninstallEngineTask" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <Feature Id="MainFeature" Title="StreamNexa" Level="1">
+      <Files Include="!(bindpath.Payload)\**" Directory="INSTALLFOLDER">
+        <Exclude Files="!(bindpath.Payload)\StreamNexa.exe" />
+      </Files>
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="DataDirectory" />
+    </Feature>
+    <ui:WixUI Id="WixUI_Minimal" />
+  </Package>
+</Wix>

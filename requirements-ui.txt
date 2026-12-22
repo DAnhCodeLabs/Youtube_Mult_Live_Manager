@@ -1,0 +1,4 @@
+# Qt 5 is deliberate: Qt 6 cannot target Windows Server 2012 R2.
+# UI runs under a separate CPython 3.10 runtime; backend remains Python 3.12.
+PySide2==5.15.2.1
+shiboken2==5.15.2.1

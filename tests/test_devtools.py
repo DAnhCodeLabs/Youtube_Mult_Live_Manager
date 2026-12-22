@@ -1,0 +1,254 @@
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import io
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import xml.etree.ElementTree as ET
+
+import dev
+from build.metadata import ROOT
+from build.test_artifact import check_msi
+from devtools import background
+from devtools.windows import verify_psf_signature, validate_task_xml
+
+
+class PythonOperationsTests(unittest.TestCase):
+    def test_native_task_query_distinguishes_missing_from_access_failure(self):
+        self.assertIsNone(background.query("StreamNexa-validation-absent-51e26005"))
+        with patch("comtypes.client.CreateObject", side_effect=PermissionError("denied")), patch.object(background, "hidden_run") as run:
+            with self.assertRaises(PermissionError): background.control("uninstall", ROOT)
+            run.assert_not_called()
+
+    def test_task_xml_is_accepted_by_windows_without_registration(self):
+        root = (ROOT / "source path & tiếng Việt").resolve()
+        xml = background.task_xml(root)
+        background.assert_owned(xml, root)
+        validate_task_xml(xml)
+        tree = ET.fromstring(xml)
+        self.assertEqual(tree.attrib["version"], "1.2")
+        self.assertEqual(len(tree.findall("./{*}Triggers/*")), 2)
+        self.assertNotEqual(background.task_name(root), background.task_name(ROOT))
+
+    def test_foreign_or_changed_task_action_is_refused_before_mutation(self):
+        root = ROOT.resolve()
+        xml = background.task_xml(root).replace("-m devtools.background", "-m foreign.application")
+        with patch.object(background, "query", return_value=xml), \
+             patch("ctypes.windll.shell32.IsUserAnAdmin", return_value=1), patch.object(background, "hidden_run") as run:
+            with self.assertRaises(RuntimeError):
+                background.control("uninstall", root)
+            run.assert_not_called()
+
+    def test_owned_task_install_and_uninstall_keep_exact_identity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            for name in (".venv/Scripts/pythonw.exe", "backend/daemon.py", "bin/ffmpeg.exe"):
+                path = root / name;path.parent.mkdir(parents=True, exist_ok=True);path.touch()
+            with patch.object(background, "query", return_value=None), patch.object(background, "hidden_run") as run, \
+                 patch("ctypes.windll.shell32.IsUserAnAdmin", return_value=1):
+                background.control("install", root)
+                self.assertEqual(run.call_args_list[-1].args[0], ["schtasks.exe", "/Run", "/TN", background.task_name(root)])
+                self.assertEqual(run.call_args_list[0].args[0][1:4], ["/Create", "/TN", background.task_name(root)])
+            with patch.object(background, "query", side_effect=[background.task_xml(root), None]), \
+                 patch.object(background, "hidden_run") as run, patch("ctypes.windll.shell32.IsUserAnAdmin", return_value=1):
+                background.control("uninstall", root)
+                self.assertEqual(run.call_args_list[-1].args[0], ["schtasks.exe", "/Delete", "/TN", background.task_name(root), "/F"])
+
+    def test_signature_accepts_actual_pinned_psf_runtime_and_rejects_unsigned(self):
+        verify_psf_signature(ROOT / ".runtime/qt-python310/python.exe")
+        with tempfile.TemporaryDirectory() as temporary:
+            invalid = Path(temporary) / "unsigned.exe"
+            invalid.write_bytes(b"not a signed executable")
+            with self.assertRaises(RuntimeError): verify_psf_signature(invalid)
+
+    def test_launcher_missing_runtime_fails_before_spawning(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(dev, "UI", Path(temporary) / "missing.exe"), \
+             patch.object(dev.subprocess, "run") as run:
+            with self.assertRaises(RuntimeError): dev.launch([])
+            run.assert_not_called()
+
+    def test_msi_gate_rejects_version_mismatch_and_modified_payload(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "fixture.msi";path.write_bytes(b"fixture payload")
+            path.with_suffix(".msi.sha256").write_text(hashlib.sha256(path.read_bytes()).hexdigest(), encoding="utf-8")
+            with patch("build.test_artifact.msi_property", side_effect=["1.5.1", "StreamNexa"]): check_msi(path, "1.5.1")
+            with patch("build.test_artifact.msi_property", return_value="old"):
+                with self.assertRaises(RuntimeError): check_msi(path, "1.5.1")
+            path.write_bytes(b"modified payload")
+            with patch("build.test_artifact.msi_property", side_effect=["1.5.1", "StreamNexa"]):
+                with self.assertRaises(RuntimeError): check_msi(path, "1.5.1")
+
+    def test_native_runtime_inventory_needs_no_shell(self):
+        from backend.taskctl import runtime_process_ids
+        with patch("backend.taskctl.hidden_run", side_effect=AssertionError("No shell process inventory")):
+            self.assertTrue(all(type(pid) is int and pid > 0 for pid in runtime_process_ids()))
+
+
+class ProjectLocalRuntimeTests(unittest.TestCase):
+    def test_backend_venv_is_based_on_the_pinned_project_runtime(self):
+        from build.private_runtime import BACKEND, RUNTIME_ROOT
+        self.assertTrue(BACKEND.directory.resolve().is_relative_to(RUNTIME_ROOT.resolve()))
+        self.assertTrue(dev.venv_is_healthy())
+        verify_psf_signature(BACKEND.python)
+        verify_psf_signature(BACKEND.pythonw)
+
+    def test_venv_with_missing_or_foreign_base_is_detected_for_rebuild(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            venv = Path(temporary) / ".venv"
+            for name in ("Scripts/python.exe", "Scripts/pythonw.exe"):
+                path = venv / name;path.parent.mkdir(parents=True, exist_ok=True);path.touch()
+            missing = Path(temporary) / "Programs/Python312"
+            (venv / "pyvenv.cfg").write_text(f"home = {missing}\nversion = 3.12.10\n", encoding="utf-8")
+            self.assertFalse(dev.venv_is_healthy(venv, expected_home=missing))
+            missing.mkdir(parents=True);(missing / "python.exe").touch()
+            self.assertTrue(dev.venv_is_healthy(venv, expected_home=missing))
+            self.assertFalse(dev.venv_is_healthy(venv))  # outside the project runtime
+            (venv / "pyvenv.cfg").unlink()
+            self.assertFalse(dev.venv_is_healthy(venv, expected_home=missing))
+
+    def test_runtime_archive_checksum_is_enforced_before_extraction(self):
+        from build import private_runtime
+        with tempfile.TemporaryDirectory() as temporary:
+            runtime = private_runtime.PrivateRuntime("0.0.0", "0" * 64, Path(temporary) / "runtime")
+            archive = Path(temporary) / "python-0.0.0.nupkg"
+            archive.write_bytes(b"tampered")
+            with patch.object(private_runtime.PrivateRuntime, "archive", archive), \
+                 patch("urllib.request.urlopen", side_effect=AssertionError("must not download over a present archive")):
+                with patch.object(private_runtime, "_download"), self.assertRaises(RuntimeError):
+                    private_runtime.ensure_runtime(runtime)
+            self.assertFalse(runtime.directory.exists())
+
+    def test_tool_caches_stay_inside_the_project(self):
+        from build.private_runtime import ROOT as PROJECT, local_environment
+        environment = local_environment({})
+        for name in ("PIP_CACHE_DIR", "NUITKA_CACHE_DIR", "NUGET_PACKAGES", "DOTNET_CLI_HOME", "WIX_EXTENSIONS",
+                     "TEMP", "TMP", "TMPDIR", "NUGET_HTTP_CACHE_PATH", "NUGET_PLUGINS_CACHE_PATH", "NUGET_SCRATCH"):
+            self.assertTrue(Path(environment[name]).resolve().is_relative_to(PROJECT.resolve()), name)
+
+    def test_msi_build_uses_only_the_project_local_wix(self):
+        from build.build_msi import find_wix
+        source = (ROOT / "build/build_msi.py").read_text(encoding="utf-8")
+        self.assertNotIn("Path.home()", source)
+        try:
+            self.assertTrue(find_wix().resolve().is_relative_to(ROOT.resolve()))
+        except RuntimeError:
+            pass  # packaging tools not prepared on this checkout
+
+    def test_audit_cache_is_passed_explicitly_to_every_pip_audit_run(self):
+        source = (ROOT / "manage.py").read_text(encoding="utf-8")
+        audits = [line for line in source.splitlines() if '"pip_audit"' in line]
+        self.assertEqual(len(audits), 2)
+        self.assertTrue(all("--cache-dir" in line for line in audits), audits)
+
+    def test_launch_runs_the_ui_with_project_temp_and_caches(self):
+        with patch.object(dev.subprocess, "run") as run, patch.object(dev, "migrate_legacy_layout", return_value=[]):
+            run.return_value.returncode = 0
+            dev.launch([])
+        environment = run.call_args.kwargs["env"]
+        for name in ("TEMP", "TMP", "PIP_CACHE_DIR"):
+            self.assertTrue(Path(environment[name]).resolve().is_relative_to(ROOT.resolve()), name)
+
+    def test_development_ui_confines_temp_to_the_project(self):
+        # Qt (PySide2) lives in the UI runtime; this runs there and checks the real QSettings paths.
+        ui = ROOT / ".runtime/qt-python310/python.exe"
+        if not ui.is_file():
+            self.skipTest("UI runtime not prepared")
+        script = (
+            "import os, tempfile; from pathlib import Path\n"
+            "from PySide2.QtCore import QCoreApplication, QStandardPaths\n"
+            "app = QCoreApplication([])\n"
+            "from streamnexa_ui.runtime import RuntimePaths, confine_to_project, project_local\n"
+            "root = Path.cwd().resolve()\n"
+            "before = os.environ.get('TEMP')\n"
+            "assert confine_to_project(RuntimePaths(root, root / 'data', 39767, True)) is None and not project_local()\n"
+            "assert os.environ.get('TEMP') == before\n"
+            "temp = confine_to_project(RuntimePaths(root, root / 'data', 39767, False))\n"
+            "assert project_local()\n"
+            "for value in (temp, tempfile.gettempdir(), QStandardPaths.writableLocation(QStandardPaths.TempLocation)):\n"
+            "    assert Path(value).resolve().is_relative_to(root), value\n"
+            "print('CONFINED')\n"
+        )
+        import subprocess
+        result = subprocess.run([str(ui), "-c", script], cwd=ROOT, capture_output=True, text=True, timeout=60,
+                                env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
+        self.assertIn("CONFINED", result.stdout, result.stderr[-1500:])
+
+    def test_launcher_repairs_runtime_without_system_python(self):
+        launcher = (ROOT / "run.bat").read_text(encoding="utf-8")
+        self.assertNotIn("py -3", launcher)
+        self.assertIn('-c "import encodings"', launcher)
+        self.assertIn(".runtime\\backend-python312\\python.exe", launcher)
+        from build.private_runtime import BACKEND
+        self.assertIn(BACKEND.sha256, launcher)
+
+
+class ProjectLayoutTests(unittest.TestCase):
+    def test_development_data_root_and_ffmpeg_live_in_data_and_bin(self):
+        from streamnexa_ui.runtime import RuntimePaths
+        with patch.dict("os.environ", {"STREAMNEXA_DATA_ROOT": ""}):
+            paths = RuntimePaths.discover(ROOT, None, 39999)
+        self.assertEqual(paths.data, (ROOT / "data").resolve())
+        self.assertTrue((ROOT / "bin/ffmpeg.exe").is_file())
+        self.assertTrue((ROOT / "bin/ffprobe.exe").is_file())
+        for legacy in ("streams.json", "engine.token", "ffmpeg.exe", "ffprobe.exe"):
+            self.assertFalse((ROOT / legacy).exists(), f"{legacy} should not be at the project root")
+
+    def test_legacy_flat_checkout_moves_once_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ("streams.json", "streams.json.bak", "engine.token", "ffmpeg.exe", "ffprobe.exe"):
+                (root / name).write_text(name, encoding="utf-8")
+            (root / "logs").mkdir()
+            (root / "logs/operations.jsonl").write_text("journal", encoding="utf-8")
+            (root / "data").mkdir()
+            (root / "data/engine.token").write_text("current", encoding="utf-8")  # already migrated: keep it
+            with patch.object(dev, "engine_listening", return_value=False):
+                moved = dev.migrate_legacy_layout(root)
+                self.assertEqual(dev.migrate_legacy_layout(root), [])  # idempotent
+            self.assertEqual(sorted(moved), ["ffmpeg.exe", "ffprobe.exe", "logs", "streams.json", "streams.json.bak"])
+            self.assertEqual((root / "data/streams.json").read_text(encoding="utf-8"), "streams.json")
+            self.assertEqual((root / "data/logs/operations.jsonl").read_text(encoding="utf-8"), "journal")
+            self.assertEqual((root / "bin/ffmpeg.exe").read_text(encoding="utf-8"), "ffmpeg.exe")
+            self.assertEqual((root / "data/engine.token").read_text(encoding="utf-8"), "current")
+            self.assertTrue((root / "engine.token").exists())  # never overwrites, never deletes
+
+    def test_legacy_layout_is_never_moved_under_a_running_engine(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "streams.json").write_text("[]", encoding="utf-8")
+            with patch.object(dev, "engine_listening", return_value=True), self.assertRaises(RuntimeError):
+                dev.migrate_legacy_layout(root)
+            self.assertTrue((root / "streams.json").exists())
+            self.assertFalse((root / "data").exists())
+
+
+class ArchitectureCheckerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("architecture_checker", ROOT / "docs/ai-context/check_map.py")
+        cls.checker = importlib.util.module_from_spec(spec);spec.loader.exec_module(cls.checker)
+
+    def test_freshness_update_changes_removals_corruption_and_exclusions(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary);context = root / "docs/ai-context";context.mkdir(parents=True)
+            for name in self.checker.MAPS: (context / name).touch()
+            (root / "AGENTS.md").touch()
+            source = root / "devtools/tool.py";source.parent.mkdir();source.write_text("value=1\n")
+            excluded = root / ".venv/secret.py";excluded.parent.mkdir();excluded.write_text("DO NOT LOAD")
+            (root / "streams.json").write_text("DO NOT LOAD")
+            with patch("sys.stdout", new=io.StringIO()):
+                self.assertEqual(self.checker.check(root), 3)
+                self.assertEqual(self.checker.check(root, True), 0)
+                self.assertEqual(self.checker.check(root), 0)
+                self.assertEqual(list(self.checker.state(root)["files"]), ["devtools/tool.py"])
+                source.write_text("value=2\n");self.assertEqual(self.checker.check(root), 2)
+                source.unlink();self.assertEqual(self.checker.check(root), 2)
+                (context / "audit-manifest.json").write_text("invalid");self.assertEqual(self.checker.check(root), 3)
+                (context / self.checker.MAPS[0]).unlink();self.assertEqual(self.checker.check(root), 3)
+
+
+if __name__ == "__main__": unittest.main()

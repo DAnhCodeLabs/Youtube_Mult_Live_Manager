@@ -1,0 +1,39 @@
+# Third-party tool kept only for local study: holds a Google token and licensed DLLs. Never publish.
+Hg LiveStream*/
+Hg LiveStream*.zip
+.venv/
+# Development data root (mirrors C:\ProgramData\StreamNexa) and FFmpeg binaries
+data/
+bin/
+artifacts/
+.codex-research/
+temp/
+build/assets/
+build/bdist.win-amd64/
+__pycache__/
+*.py[cod]
+*.egg-info/
+streams.json.bak
+streams.json
+logs/
+streams.json.tmp
+.streams.json.*.tmp
+live-error.log
+videos/
+engine.token
+runtime-state.json
+runtime-state.json.bak
+.runtime-state.json.*.tmp
+drive-jobs.json
+drive-jobs.json.bak
+.drive-jobs.json.*.tmp
+
+.runtime/
+telegram-settings.json
+telegram-settings.json.bak
+duration-calibration.json
+duration-calibration.json.bak
+engine.lock
+engine.heartbeat
+supervisor.lock
+chromium/

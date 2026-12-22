@@ -1,0 +1,4 @@
+# Keep every file byte-for-byte: docs/ai-context/audit-manifest.json fingerprints raw bytes, so
+# line-ending conversion on clone would report the architecture map as stale.
+* -text diff
+*.png -diff
