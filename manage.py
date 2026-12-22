@@ -57,7 +57,6 @@ def main() -> None:
     elif command in {"build", "release"}:
         if command == "release":
             verify()
-        run(sys.executable, "build/create_icon.py")
         run(sys.executable, "-m", "build.build_engine")
         run(sys.executable, "-m", "build.build_ui")
         if command == "release":

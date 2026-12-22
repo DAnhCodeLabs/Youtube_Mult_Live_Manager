@@ -25,6 +25,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parent
 VENV = ROOT / ".venv"
@@ -42,8 +43,10 @@ LEGACY_DATA = ("streams.json", "streams.json.bak", "runtime-state.json", "runtim
                "logs", "videos")
 LEGACY_BIN = ("ffmpeg.exe", "ffprobe.exe")
 DEV_PORT = 39767
+IDLE_STATUSES = {"Ready", "Stopped", "Ended", "Error"}
 SETUP_STATE = ROOT / ".runtime/setup-state.json"
 SETUP_LOCK = ROOT / ".runtime/setup.lock"
+AUTOSTART_STATE = ROOT / ".runtime/autostart.txt"
 
 
 def _venv_home(venv: Path = VENV) -> Path | None:
@@ -73,6 +76,13 @@ def venv_is_healthy(venv: Path = VENV, expected_home: Path | None = None) -> boo
 
 def _run(arguments: list[str | Path], environment: dict[str, str]) -> None:
     subprocess.run([str(argument) for argument in arguments], cwd=ROOT, check=True, env=environment)
+
+
+def run_elevated(executable: Path, arguments: list[str]) -> int | None:
+    """Exit code of a command run as administrator; None when the user refused the Windows prompt."""
+    from devtools.windows import shell_execute_elevated
+
+    return shell_execute_elevated(executable, arguments, ROOT)
 
 
 def setup_fingerprint(root: Path = ROOT) -> str:
@@ -168,6 +178,33 @@ def setup(packaging: bool = False, developer: bool = False) -> None:
     print("DEV_READY: open run.bat. Every runtime and cache lives inside this project; nothing was installed into Windows.")
 
 
+def enable_autostart() -> str:
+    """Register the engine to start with Windows (one administrator prompt). Never blocks the app.
+
+    Asked once, by run.bat right after a first installation: a live interrupted by a reboot can only
+    be made up when something starts the engine again. A refusal is remembered.
+    """
+    if AUTOSTART_STATE.is_file():
+        return "already answered"
+    AUTOSTART_STATE.parent.mkdir(parents=True, exist_ok=True)
+    print("Starting the engine with Windows, so lives continue after a reboot (administrator permission needed)...", flush=True)
+    try:
+        code = run_elevated(BACKEND.with_name("pythonw.exe"), ["-m", "devtools.background", "install"])
+    except OSError as exc:
+        return f"failed ({exc})"
+    if code is None:
+        AUTOSTART_STATE.write_text("declined", encoding="utf-8")
+        return "declined"
+    if code:
+        return f"failed (code {code})"
+    AUTOSTART_STATE.write_text("installed", encoding="utf-8")
+    # The task is starting its engine: wait for it, or the app would start a second one meanwhile.
+    deadline = time.monotonic() + 30
+    while not engine_listening() and time.monotonic() < deadline:
+        time.sleep(0.25)
+    return "installed"
+
+
 def install_local_wix(environment: dict[str, str]) -> None:
     """Optional packaging tool, installed with --tool-path inside .runtime."""
     wix = WIX_DIRECTORY / "wix.exe"
@@ -211,10 +248,63 @@ def project_environment() -> dict[str, str]:
     return local_environment()
 
 
+def replace_idle_engine(revision: str | None = None, port: int = DEV_PORT, token_file: Path | None = None) -> str:
+    """After `git pull` the running engine still has the old code; let an idle one exit.
+
+    Whatever starts engines (the app or the Windows task) then starts the new code. An engine with a
+    live, an armed schedule or a download is never touched, and nor is one that cannot be asked.
+    """
+    import socket
+
+    if not engine_listening(port):
+        return "not running"
+    try:
+        if revision is None:
+            from backend.daemon import SOURCE_REVISION as revision
+        token = (token_file or DATA / "engine.token").read_text(encoding="utf-8").strip()
+        with socket.create_connection(("127.0.0.1", port), timeout=3) as connection, connection.makefile("rwb") as channel:
+            def send(message: dict) -> None:
+                channel.write((json.dumps(message) + "\n").encode("utf-8"))
+                channel.flush()
+
+            send({"type": "hello", "token": token})
+            received: dict[str, dict] = {}
+            while not {"ready", "state", "drive-job-state"} <= received.keys():
+                message = json.loads(channel.readline())
+                if "event" not in message:
+                    return "unavailable"
+                received[message["event"]] = message["payload"]
+            if received["ready"].get("sourceRevision") == revision:
+                return "current"
+            if not received["ready"].get("allowShutdown"):
+                return "unavailable"
+            streams = received["state"]["streams"]
+            if received["drive-job-state"]["jobs"] or any(item["status"] not in IDLE_STATUSES for item in streams):
+                return "busy"
+            send({"id": 1, "command": "shutdown-engine"})
+            while (message := json.loads(channel.readline())).get("id") != 1:
+                pass
+            if not message.get("ok"):
+                return "busy"
+    except (OSError, ValueError, KeyError, TypeError):
+        return "unavailable"
+    deadline = time.monotonic() + 20
+    while engine_listening(port) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    return "replaced"
+
+
 def launch(arguments: list[str]) -> int:
     migrate_legacy_layout()
     if not all(path.is_file() for path in (UI, BACKEND.with_name("pythonw.exe"), BIN / "ffmpeg.exe", BIN / "ffprobe.exe")):
         raise RuntimeError("Missing development runtime. Run: run.bat (it repairs the project-local runtime).")
+    if not arguments and not os.environ.get("STREAMNEXA_ENGINE_PORT") and not os.environ.get("STREAMNEXA_DATA_ROOT"):
+        if replace_idle_engine() == "replaced" and AUTOSTART_STATE.is_file() and \
+                AUTOSTART_STATE.read_text(encoding="utf-8") == "installed":
+            # The Windows task restarts it within seconds; do not race it with a second engine.
+            deadline = time.monotonic() + 15
+            while not engine_listening() and time.monotonic() < deadline:
+                time.sleep(0.25)
     # Remain a windowless error-reporting parent. The BAT exits immediately;
     # closing the UI disconnects only its client and never kills the engine.
     return subprocess.run([str(UI), "-m", "streamnexa_ui", *arguments], cwd=ROOT,
@@ -225,7 +315,7 @@ def launch(arguments: list[str]) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("setup", "check", "launch"))
+    parser.add_argument("command", choices=("setup", "check", "autostart", "launch"))
     args, remainder = parser.parse_known_args()
     try:
         sys.path.insert(0, str(ROOT))
@@ -234,6 +324,10 @@ def main() -> int:
             if remaining:
                 print("Need to install: " + ", ".join(remaining))
             return 1 if remaining else 0
+        if args.command == "autostart":
+            print(f"AUTOSTART: {enable_autostart()}. Change it with: "
+                  ".venv\\Scripts\\python.exe -m devtools.background install|uninstall (administrator terminal)")
+            return 0
         if args.command == "setup":
             unknown = [value for value in remainder if value not in {"--packaging", "--dev"}]
             if unknown:

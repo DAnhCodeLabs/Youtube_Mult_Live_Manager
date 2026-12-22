@@ -7,7 +7,9 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
@@ -147,8 +149,60 @@ class ProjectLocalRuntimeTests(unittest.TestCase):
         self.assertEqual(len(audits), 2)
         self.assertTrue(all("--cache-dir" in line for line in audits), audits)
 
+    def fake_engine(self, status: str = "Ready", jobs: tuple = (), revision: str = "old", allow: bool = True):
+        """One-connection stand-in for the daemon handshake; returns (port, received messages)."""
+        listener = socket.create_server(("127.0.0.1", 0))
+        received = []
+
+        def serve():
+            while True:
+                try:
+                    connection, _ = listener.accept()
+                except OSError:
+                    return
+                with connection, connection.makefile("rwb") as channel:
+                    line = channel.readline()
+                    if not line:
+                        continue  # a bare port probe
+                    received.append(json.loads(line))
+                    for event, payload in (("ready", {"sourceRevision": revision, "allowShutdown": allow}),
+                                           ("state", {"streams": [{"status": "Ready"}, {"status": status}]}),
+                                           ("drive-job-state", {"jobs": list(jobs)})):
+                        channel.write((json.dumps({"event": event, "payload": payload}) + "\n").encode())
+                    channel.flush()
+                    if request := channel.readline():
+                        received.append(json.loads(request))
+                        listener.close()  # stops listening, as the real engine does
+                        channel.write(b'{"id": 1, "ok": true, "result": null}\n')
+                        channel.flush()
+                        return
+
+        threading.Thread(target=serve, daemon=True).start()
+        self.addCleanup(listener.close)
+        return listener.getsockname()[1], received
+
+    def test_only_an_idle_engine_with_old_code_is_replaced(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            token = Path(temporary) / "engine.token"
+            token.write_text("t" * 48, encoding="utf-8")
+            cases = [({}, "replaced"), ({"status": "Ended"}, "replaced"), ({"revision": "new"}, "current"),
+                     ({"allow": False}, "unavailable"), ({"jobs": ({"clientId": "x"},)}, "busy")]
+            cases += [({"status": status}, "busy") for status in ("Live", "Waiting", "Retrying", "Stopping", "Finalizing", "Future")]
+            for options, expected in cases:
+                with self.subTest(**options):
+                    port, received = self.fake_engine(**options)
+                    self.assertEqual(dev.replace_idle_engine("new", port, token), expected)
+                    sent = [message.get("command") for message in received[1:]]
+                    self.assertEqual(sent, ["shutdown-engine"] if expected == "replaced" else [])
+            port, _received = self.fake_engine()
+            self.assertEqual(dev.replace_idle_engine("new", port, Path(temporary) / "missing"), "unavailable")
+            with socket.socket() as closed:
+                closed.bind(("127.0.0.1", 0))
+                self.assertEqual(dev.replace_idle_engine("new", closed.getsockname()[1], token), "not running")
+
     def test_launch_runs_the_ui_with_project_temp_and_caches(self):
-        with patch.object(dev.subprocess, "run") as run, patch.object(dev, "migrate_legacy_layout", return_value=[]):
+        with patch.object(dev.subprocess, "run") as run, patch.object(dev, "migrate_legacy_layout", return_value=[]), \
+             patch.object(dev, "replace_idle_engine", return_value="current"):
             run.return_value.returncode = 0
             dev.launch([])
         environment = run.call_args.kwargs["env"]
@@ -251,6 +305,30 @@ class FirstInstallTests(unittest.TestCase):
                     self.fail("second setup must not start")
             with dev.setup_lock():
                 pass
+
+    def test_autostart_is_asked_once_and_never_blocks_the_app(self):
+        cases = ((0, "installed", "installed"), (None, "declined", "declined"), (1, "failed (code 1)", None))
+        for code, answer, remembered in cases:
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as temporary:
+                state = Path(temporary) / "autostart.txt"
+                with patch.object(dev, "AUTOSTART_STATE", state), patch.object(dev, "engine_listening", return_value=True), \
+                     patch.object(dev, "run_elevated", return_value=code) as elevate, patch("builtins.print"):
+                    self.assertEqual(dev.enable_autostart(), answer)
+                    self.assertEqual(elevate.call_args.args[1], ["-m", "devtools.background", "install"])
+                    self.assertEqual(state.read_text(encoding="utf-8") if state.exists() else None, remembered)
+                    dev.enable_autostart()
+                    self.assertEqual(elevate.call_count, 1 if remembered else 2)  # a failure may be retried
+        with tempfile.TemporaryDirectory() as temporary, patch.object(dev, "AUTOSTART_STATE", Path(temporary) / "a"), \
+             patch.object(dev, "run_elevated", side_effect=OSError("blocked")), patch("builtins.print"):
+            self.assertIn("blocked", dev.enable_autostart())
+
+    def test_run_bat_offers_autostart_only_after_an_installation_without_arguments(self):
+        lines = (ROOT / "run.bat").read_text(encoding="utf-8").splitlines()
+        line = next(number for number, text in enumerate(lines) if "dev.py autostart" in text)
+        self.assertIn('if "%~1"==""', lines[line])
+        self.assertIn("STREAMNEXA_NO_AUTOSTART", lines[line])
+        self.assertLess(lines.index(":setup"), line)
+        self.assertLess(line, lines.index(":launch"))
 
     def ffmpeg_archive(self, root: Path) -> tuple[Path, dict[str, str]]:
         source = root / "source.zip"

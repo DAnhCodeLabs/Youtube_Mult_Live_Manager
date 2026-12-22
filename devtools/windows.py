@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes as w
 from pathlib import Path
+import subprocess
 import uuid
 
 
@@ -53,6 +54,36 @@ def verify_authenticode(path: Path, expected_publisher: str) -> None:
 
 def verify_psf_signature(path: Path) -> None:
     verify_authenticode(path, "Python Software Foundation")
+
+
+def shell_execute_elevated(executable: Path, arguments: list[str], directory: Path) -> int | None:
+    """Run one command as administrator and wait; None when the user refuses the Windows prompt."""
+    class ExecuteInfo(ctypes.Structure):
+        _fields_ = [("size", w.DWORD), ("mask", w.ULONG), ("window", w.HWND), ("verb", w.LPCWSTR), ("file", w.LPCWSTR),
+                    ("parameters", w.LPCWSTR), ("directory", w.LPCWSTR), ("show", ctypes.c_int), ("instance", w.HINSTANCE),
+                    ("id_list", ctypes.c_void_p), ("class_name", w.LPCWSTR), ("class_key", w.HKEY), ("hot_key", w.DWORD),
+                    ("icon", w.HANDLE), ("process", w.HANDLE)]
+    shell = ctypes.WinDLL("shell32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    shell.ShellExecuteExW.argtypes = [ctypes.POINTER(ExecuteInfo)]
+    shell.ShellExecuteExW.restype = w.BOOL
+    kernel.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+    kernel.GetExitCodeProcess.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
+    kernel.CloseHandle.argtypes = [w.HANDLE]
+    info = ExecuteInfo(size=ctypes.sizeof(ExecuteInfo), mask=0x40 | 0x100, verb="runas", file=str(executable),  # keep handle, no async
+                       parameters=subprocess.list2cmdline(arguments), directory=str(directory), show=0)
+    if not shell.ShellExecuteExW(ctypes.byref(info)):
+        error = ctypes.get_last_error()
+        if error == 1223:  # ERROR_CANCELLED
+            return None
+        raise ctypes.WinError(error)
+    try:
+        code = w.DWORD(1)
+        if kernel.WaitForSingleObject(info.process, 120_000) == 0:
+            kernel.GetExitCodeProcess(info.process, ctypes.byref(code))
+        return int(code.value)
+    finally:
+        kernel.CloseHandle(info.process)
 
 
 def validate_task_xml(xml: str) -> None:

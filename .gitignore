@@ -8,7 +8,6 @@ bin/
 artifacts/
 .codex-research/
 temp/
-build/assets/
 build/bdist.win-amd64/
 __pycache__/
 *.py[cod]

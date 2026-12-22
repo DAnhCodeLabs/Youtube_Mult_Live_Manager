@@ -20,6 +20,8 @@ if not exist "%BOOT%" set "BOOT=.runtime\qt-python310\python.exe"
 if not exist "%BOOT%" call :bootstrap || goto failed
 "%BOOT%" -I dev.py setup
 if errorlevel 1 goto failed
+rem Only for a plain double-click: test runs pass arguments and must never touch Windows.
+if "%~1"=="" if not defined STREAMNEXA_NO_AUTOSTART ".venv\Scripts\python.exe" -I dev.py autostart
 
 :launch
 start "" ".venv\Scripts\pythonw.exe" "%~dp0dev.py" launch %*

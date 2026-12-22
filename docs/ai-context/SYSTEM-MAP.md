@@ -29,7 +29,7 @@ UI may close/reconnect without stopping schedules, downloads or livestreams.
 | Application/domain | `backend/engine.py`, `backend/manager.py` | Commands, stores, scheduler, preflight, FFmpeg, media-clock completion, retry/recovery |
 | Supervision | `backend/supervisor.py`, `backend/taskctl.py` | Packaged engine liveness and SYSTEM Scheduled Task |
 
-The BAT is the sole requested shell entry and contains only bootstrap/launch forwarding. All application and operational logic is Python. Optional source supervision is devtools/background.py; no Scheduled Task is installed by normal startup. WiX XML/TOML remain declarative configuration, and FFmpeg/Qt/Windows are external native dependencies.
+The BAT is the sole requested shell entry and contains only bootstrap/launch forwarding. All application and operational logic is Python. Optional source supervision is devtools/background.py; the first installation offers its Scheduled Task once (administrator prompt), normal startup never touches it. WiX XML/TOML remain declarative configuration, and FFmpeg/Qt/Windows are external native dependencies.
 
 ## Deployment
 

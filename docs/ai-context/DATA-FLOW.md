@@ -30,7 +30,7 @@ Canonical router: `backend/engine.py:StreamingEngine.execute`. Qt exposes the sa
 | Playlist Drive fetch | `drive-fetch-add` (≤200 links), `drive-fetch-cancel`, `drive-fetch-list` | `DriveFetchQueue` (in memory): link check, parallel download, early + full media check; ready items carry the local path the playlist stores |
 | Settings | `get-settings`, `update-settings` | `EngineSettingsStore` (`engine-settings.json`): declared upload capacity used for bandwidth warnings |
 | Telegram | `telegram-status`, `telegram-verify`, `telegram-discover-chats`, `telegram-save`, `telegram-test`, `telegram-set-enabled`, `telegram-remove` | `TelegramService`; saved token is never returned |
-| Daemon lifecycle | `shutdown-engine` | daemon-only, accepted only when launched with `--allow-shutdown`; not exposed by Qt UI allowlist |
+| Daemon lifecycle | `shutdown-engine` | daemon-only, accepted only when launched with `--allow-shutdown`; not exposed by Qt UI allowlist; used by `dev.py launch` for an idle engine still running old code |
 
 OS intents stay local to the UI: QFileDialog selects video paths, QDesktopServices opens the managed folder or fixed BotFather URL. They do not enter the engine command router.
 

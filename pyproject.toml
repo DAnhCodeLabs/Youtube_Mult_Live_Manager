@@ -8,7 +8,7 @@ dependencies = ["requests==2.34.2", "certifi==2026.10.23", "urllib3==2.8.0"]
 [project.optional-dependencies]
 service = ["comtypes==1.5.0; sys_platform == 'win32'"]
 audit = ["pip-audit==2.10.1", "msgpack>=1.2.3"]
-build = ["Nuitka==4.1.3", "Pillow==13.0.0", "comtypes==1.5.0; sys_platform == 'win32'", "pefile==2024.8.26"]
+build = ["Nuitka==4.1.3", "comtypes==1.5.0; sys_platform == 'win32'", "pefile==2024.8.26"]
 
 [tool.unittest]
 start-directory = "backend/tests"

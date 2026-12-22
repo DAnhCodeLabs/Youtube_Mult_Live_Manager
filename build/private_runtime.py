@@ -76,7 +76,6 @@ def local_environment(base: dict[str, str] | None = None) -> dict[str, str]:
     for name in ("TEMP", "TMP", "TMPDIR"):
         environment[name] = str(TEMP_ROOT)
     environment["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
-    environment["PIP_NO_WARN_SCRIPT_LOCATION"] = "1"
     environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
     environment["DOTNET_NOLOGO"] = "1"
     environment["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1"

@@ -28,7 +28,7 @@ Development tooling: build/private_runtime.py pins both PSF NuGet runtimes insid
 | `pyproject.toml` | Single product version 1.5.2; backend Python >=3.12; requests 2.34.2, certifi 2026.10.23, urllib3 2.8.0 |
 | `requirements-ui.txt` | Separate UI Python 3.10; PySide2 5.15.2.1 and shiboken2 5.15.2.1; Widgets/Core/Gui/Network only |
 | Python audit extra | pip-audit 2.10.1, msgpack >=1.2.3 |
-| Python build extra | Nuitka 4.1.3, Pillow 13.0.0, pefile 2024.8.26, Windows-only comtypes 1.5.0 |
+| Python build extra | Nuitka 4.1.3, pefile 2024.8.26, Windows-only comtypes 1.5.0 |
 | `build/prepare_ui_runtime.py` | PSF NuGet CPython 3.10.11, immutable SHA-256 and Authenticode check; private runtime with pip 26.3 |
 | `build/metadata.py` | Reads product version from pyproject.toml; native build, UI metadata and MSI consume it |
 

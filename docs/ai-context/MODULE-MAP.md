@@ -47,7 +47,7 @@ Single-pass ownership: models defines playbackMode/recoveryTimeoutSeconds and so
 |---|---|---|
 | `backend/supervisor.py` | Single-instance native supervisor; starts packaged engine, checks heartbeat/private bytes, restarts unhealthy engine, best-effort Telegram alert | `test_resource_guard.py`, `tests/test_packaging.py` |
 | `backend/taskctl.py` | Creates/removes SYSTEM boot Scheduled Task via `schtasks.exe`; Task Scheduler schema 1.2 | `tests/test_packaging.py`, `build/compat_check.py` |
-| `devtools/background.py` | Explicit source/dev Scheduled Task ownership, XML, install/uninstall/status and Python restart loop on port 39767 | Operational source installation path; distinct from packaged `taskctl` |
+| `devtools/background.py` | Source/dev Scheduled Task (offered once by the first run.bat installation) ownership, XML, install/uninstall/status and Python restart loop on port 39767 | Operational source installation path; distinct from packaged `taskctl` |
 
 ## Qt desktop adapter
 

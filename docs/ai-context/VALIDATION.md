@@ -2,13 +2,20 @@
 
 ## Current version: 1.8.0 — 2026-12-22 (source; not packaged yet)
 
+### 1.8.0 unattended operation from source — 2026-12-22
+
+- The first run.bat installation offers the background task once (`dev.py autostart`, elevation through `shell_execute_elevated`). Trial on a clean copy: the supervisor started the engine in 3 s, a killed engine was back in 1.4 s, the app attached to that same engine and closing it left the engine running. The elevation prompt, the registered SYSTEM task and a real reboot were **not** exercised (they change Windows and need the operator); the task XML is validated by Task Scheduler in memory.
+- After an update, an idle engine with old code is replaced when the app opens (`replace_idle_engine`; trial: new engine, one listener, app connected in 3.3 s; the next start changed nothing). A live, schedule or Drive job keeps the old engine.
+- Pillow and the icon generator were removed; the icon is a tracked file.
+- All `manage.py verify` steps passed as parallel groups: 280 backend, 46 packaging/devtools, 54 client/Qt, both audits clean, both smokes.
+
 ### 1.8.0 one-click setup on a clean machine — 2026-12-22
 
 A clone carries no runtimes and no FFmpeg. Before this change `run.bat` prepared both Pythons but never FFmpeg, so a fresh clone ended in "Missing development runtime. Run: run.bat" forever; it also installed the audit/build tools everywhere and could not see a half-finished setup or libraries changed by `git pull`. Now `dev.py check` (about 0.1 s before each start) compares the checkout with `.runtime/setup-state.json`, and setup installs only what running needs, FFmpeg included (`build/private_ffmpeg.py`, archive and executables pinned by SHA-256).
 
 Evidence (Windows 11, copies of the source without `.venv`/`.runtime`/`bin`, path with a space, PATH reduced to System32, own engine port): the real `run.bat` installed everything in 167 s and started the UI window and engine; a second start took 0.3 s and installed nothing; deleting `ffprobe.exe` after an interrupted setup was repaired by the next `run.bat`, which then started the app; with curl and tar unavailable the .NET fallback fetched and unpacked the runtime. Regressions: `FirstInstallTests` in `tests/test_devtools.py`.
 
-All `manage.py verify` steps were run as parallel groups: 280 backend, 43 packaging/devtools, 54 client/Qt tests, version gate, pip check, UI-runtime audit, source and BAT smokes passed. The backend audit step is red: Pillow 13.0.0 has CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9 (moderate, published 2026-12-22, no fixed release yet): an ImageMath divide by -1 on a crafted image crashes the process. Pillow is a build-only tool that draws the icon in `build/create_icon.py`, opens no image and uses no ImageMath, and is not installed by the normal setup. The gate is left as is: update the pin when a fix ships, before `manage.py release`.
+All `manage.py verify` steps were run as parallel groups: 280 backend, 43 packaging/devtools, 54 client/Qt tests, version gate, pip check, UI-runtime audit, source and BAT smokes passed. The backend audit step was red that day (Pillow 13.0.0, CVE-2026-137940, no fix released); Pillow only drew the icon, so the icon is now a tracked file, the generator and Pillow are gone, and the audit is clean without an exception.
 
 Not verified: a real VPS or Windows Server edition (the fallback path was simulated on Windows 11; Server Core lacks AVICAP32.dll that FFmpeg imports).
 

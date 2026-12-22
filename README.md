@@ -25,7 +25,7 @@
 
 2. Mở `run.bat` trong thư mục vừa tải và giữ cửa sổ tới khi ứng dụng hiện lên.
 
-`run.bat` tự cài những gì máy còn thiếu: Python, thư viện, Qt và FFmpeg. Lần đầu tải khoảng 300 MB, cần 2 GB ổ đĩa trống. Mọi thứ nằm trong thư mục dự án, không cài gì vào Windows. Mất mạng giữa chừng thì mở lại `run.bat` để cài tiếp.
+`run.bat` tự cài những gì máy còn thiếu: Python, thư viện, Qt và FFmpeg. Lần đầu tải khoảng 300 MB, cần 2 GB ổ đĩa trống. Mọi thứ nằm trong thư mục dự án; trong Windows chỉ có thêm một tác vụ tự chạy nếu bạn đồng ý. Mất mạng giữa chừng thì mở lại `run.bat` để cài tiếp.
 
 > [!NOTE]
 > Cấu hình live, khóa luồng và video không nằm trong Git. Khi chuyển sang máy mới, bạn nhập lại trên máy đó.
@@ -36,10 +36,10 @@
 git pull
 ```
 
-Sau đó mở `run.bat`; thư viện nào thay đổi sẽ tự cài thêm.
+Đóng ứng dụng rồi mở lại `run.bat`: thư viện thay đổi được cài thêm, engine được thay bằng bản mới.
 
 > [!IMPORTANT]
-> Engine đang chạy vẫn giữ mã cũ. Khi không có live hay lịch chờ, khởi động lại máy (hoặc kết thúc `pythonw.exe` trong Task Manager) trước khi mở `run.bat`.
+> Khi đang có live, lịch chờ hoặc lượt tải Drive, engine cũ được giữ nguyên để không ngắt việc đang làm. Mở lại `run.bat` sau khi xong để nhận bản mới.
 
 ## Tính năng
 
@@ -85,13 +85,15 @@ Video không đạt được báo ngay khi chọn, kèm lý do.
 
 ## Tự chạy khi máy khởi động lại
 
-Mặc định engine không tự chạy sau khi Windows khởi động lại. Để live đang dở được phát tiếp mà không cần mở ứng dụng, mở PowerShell **quyền Administrator** trong thư mục dự án rồi chạy:
+Cài xong lần đầu, `run.bat` xin quyền Administrator một lần để engine tự chạy cùng Windows. Nhờ đó, live đang dở được phát tiếp sau khi máy khởi động lại mà không cần đăng nhập hay mở ứng dụng.
+
+Nếu lúc đó bạn từ chối, bật lại bằng PowerShell **quyền Administrator** trong thư mục dự án:
 
 ```powershell
 .venv\Scripts\python.exe -m devtools.background install
 ```
 
-Thay `install` bằng `status` để xem trạng thái, `uninstall` để gỡ.
+Thay `install` bằng `status` để xem trạng thái, `uninstall` để gỡ. Gỡ trước khi xóa hoặc di chuyển thư mục dự án.
 
 > [!NOTE]
 > Nếu mất kết nối quá lâu, YouTube có thể tự kết thúc buổi live. Ứng dụng không điều khiển được việc này.
