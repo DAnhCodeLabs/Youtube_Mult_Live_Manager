@@ -8,9 +8,12 @@ CPython >= 3.10 because it bootstraps the backend 3.12 runtime itself.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import shutil
+import ssl
 import tempfile
+import time
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -73,6 +76,7 @@ def local_environment(base: dict[str, str] | None = None) -> dict[str, str]:
     for name in ("TEMP", "TMP", "TMPDIR"):
         environment[name] = str(TEMP_ROOT)
     environment["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
+    environment["PIP_NO_WARN_SCRIPT_LOCATION"] = "1"
     environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
     environment["DOTNET_NOLOGO"] = "1"
     environment["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1"
@@ -82,29 +86,51 @@ def local_environment(base: dict[str, str] | None = None) -> dict[str, str]:
     return environment
 
 
-def _digest(path: Path) -> str:
-    digest = hashlib.sha256()
+def digest(path: Path) -> str:
+    checksum = hashlib.sha256()
     with path.open("rb") as handle:
         for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+            checksum.update(block)
+    return checksum.hexdigest()
+
+
+def _tls_context() -> ssl.SSLContext:
+    """Windows' roots plus certifi: a fresh Windows Server fetches its roots lazily, which Python cannot trigger."""
+    context = ssl.create_default_context()
+    try:
+        import certifi
+    except ImportError:
+        return context
+    context.load_verify_locations(certifi.where())
+    return context
+
+
+def fetch(url: str, sha256: str, destination: Path, *, attempts: int = 3) -> None:
+    """Download a pinned file; only a complete file with the expected SHA-256 ever reaches ``destination``."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.is_file() and digest(destination) == sha256:
+        return
+    for attempt in range(1, attempts + 1):
+        descriptor, temporary_name = tempfile.mkstemp(prefix=".download-", dir=destination.parent)
+        os.close(descriptor)
+        temporary = Path(temporary_name)
+        try:
+            with urllib.request.urlopen(url, timeout=60, context=_tls_context()) as response, temporary.open("wb") as output:
+                shutil.copyfileobj(response, output, 1024 * 1024)
+            if digest(temporary) != sha256:
+                raise RuntimeError(f"Checksum mismatch for {url}")
+            os.replace(temporary, destination)
+            return
+        except (OSError, http.client.HTTPException, RuntimeError):  # URLError, timeouts and resets are OSError
+            if attempt == attempts:
+                raise
+            time.sleep(3 * attempt)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def _download(runtime: PrivateRuntime) -> None:
-    runtime.archive.parent.mkdir(parents=True, exist_ok=True)
-    if runtime.archive.is_file() and _digest(runtime.archive) == runtime.sha256:
-        return
-    descriptor, temporary_name = tempfile.mkstemp(prefix=".download-", suffix=".nupkg", dir=runtime.archive.parent)
-    os.close(descriptor)
-    temporary = Path(temporary_name)
-    try:
-        with urllib.request.urlopen(runtime.url, timeout=60) as response, temporary.open("wb") as output:
-            shutil.copyfileobj(response, output, 1024 * 1024)
-        if _digest(temporary) != runtime.sha256:
-            raise RuntimeError(f"Python {runtime.version} package checksum mismatch")
-        os.replace(temporary, runtime.archive)
-    finally:
-        temporary.unlink(missing_ok=True)
+    fetch(runtime.url, runtime.sha256, runtime.archive)
 
 
 def _extract(runtime: PrivateRuntime) -> None:
@@ -137,7 +163,7 @@ def ensure_runtime(runtime: PrivateRuntime) -> Path:
     """Download, verify and extract one pinned runtime; returns python.exe."""
     if not runtime_is_intact(runtime):
         _download(runtime)
-        if _digest(runtime.archive) != runtime.sha256:
+        if digest(runtime.archive) != runtime.sha256:
             raise RuntimeError(f"Python {runtime.version} package checksum mismatch")
         _extract(runtime)
     if not runtime_is_intact(runtime):

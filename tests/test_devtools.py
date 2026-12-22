@@ -3,12 +3,15 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
+import zipfile
 
 import dev
 from build.metadata import ROOT
@@ -184,6 +187,124 @@ class ProjectLocalRuntimeTests(unittest.TestCase):
         self.assertIn(".runtime\\backend-python312\\python.exe", launcher)
         from build.private_runtime import BACKEND
         self.assertIn(BACKEND.sha256, launcher)
+        self.assertIn("-I dev.py check", launcher)  # an incomplete or outdated install is repaired, not launched
+        self.assertNotIn(b"\n", (ROOT / "run.bat").read_bytes().replace(b"\r\n", b""))  # cmd misreads LF-only labels
+
+
+
+class FirstInstallTests(unittest.TestCase):
+    """What run.bat relies on after a fresh clone or a git pull."""
+
+    def ready_checkout(self, root: Path):
+        from build import private_runtime
+        runtime = private_runtime.PrivateRuntime("3.10.11", "0" * 64, root / "ui")
+        for path in (runtime.pythonw, root / "ui/Lib/site-packages/PySide2/QtWidgets.pyd", root / "bin/ffmpeg.exe",
+                     root / "bin/ffprobe.exe"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+        state = root / "setup-state.json"
+        state.write_text(json.dumps({"fingerprint": dev.setup_fingerprint()}), encoding="utf-8")
+        return patch.multiple(dev, BIN=root / "bin", SETUP_STATE=state, venv_is_healthy=lambda: True), \
+            patch.object(private_runtime, "UI", runtime)
+
+    def test_check_names_each_missing_part_and_interrupted_setup(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            paths, runtime = self.ready_checkout(root)
+            with paths, runtime:
+                self.assertEqual(dev.missing_parts(), [])
+                (root / "bin/ffprobe.exe").write_bytes(b"")
+                self.assertEqual(dev.missing_parts(), ["FFmpeg"])
+                (root / "ui/Lib/site-packages/PySide2/QtWidgets.pyd").unlink()
+                self.assertEqual(dev.missing_parts(), ["Python UI / PySide2", "FFmpeg"])
+                for state in ("", "[]", '{"fingerprint": "older"}'):
+                    (root / "setup-state.json").write_text(state, encoding="utf-8")
+                    self.assertIn("libraries", dev.missing_parts())
+                (root / "setup-state.json").unlink()  # setup stopped half-way
+                self.assertIn("libraries", dev.missing_parts())
+                with patch.object(dev, "venv_is_healthy", lambda: False):
+                    self.assertIn("Python backend", dev.missing_parts())
+
+    def test_new_library_requires_setup_but_a_version_bump_does_not(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ("pyproject.toml", "requirements-ui.txt", "build/private_runtime.py", "build/private_ffmpeg.py"):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text((ROOT / name).read_text(encoding="utf-8"), encoding="utf-8")
+            original = dev.setup_fingerprint(root)
+            self.assertEqual(original, dev.setup_fingerprint())
+            project = root / "pyproject.toml"
+            text = project.read_text(encoding="utf-8")
+            project.write_text(re.sub(r'(?m)^version = ".*"$', 'version = "99.0.0"', text), encoding="utf-8")
+            self.assertEqual(dev.setup_fingerprint(root), original)
+            project.write_text(text.replace("requests==", "requests==9."), encoding="utf-8")
+            self.assertNotEqual(dev.setup_fingerprint(root), original)
+            project.write_text(text, encoding="utf-8")
+            ffmpeg = root / "build/private_ffmpeg.py"
+            ffmpeg.write_text(ffmpeg.read_text(encoding="utf-8").replace('VERSION = "', 'VERSION = "9'), encoding="utf-8")
+            self.assertNotEqual(dev.setup_fingerprint(root), original)
+
+    def test_two_setups_never_run_together(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(dev, "SETUP_LOCK", Path(temporary) / "setup.lock"):
+            with dev.setup_lock():
+                with self.assertRaisesRegex(RuntimeError, "still installing"), dev.setup_lock():
+                    self.fail("second setup must not start")
+            with dev.setup_lock():
+                pass
+
+    def ffmpeg_archive(self, root: Path) -> tuple[Path, dict[str, str]]:
+        source = root / "source.zip"
+        hashes = {}
+        with zipfile.ZipFile(source, "w") as archive:
+            for name in ("ffmpeg.exe", "ffprobe.exe"):
+                archive.writestr(f"ffmpeg-build/bin/{name}", name.encode())
+                hashes[name] = hashlib.sha256(name.encode()).hexdigest()
+        return source, hashes
+
+    def test_ffmpeg_is_fetched_verified_and_never_replaces_a_working_one(self):
+        from build import private_ffmpeg
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source, hashes = self.ffmpeg_archive(root)
+            installed = lambda path: path.is_file() and path.read_bytes() == path.name.encode()
+
+            def download(_url, _sha, destination):
+                destination.write_bytes(source.read_bytes())
+
+            with patch.multiple(private_ffmpeg, RUNTIME_ROOT=root, EXECUTABLES=hashes, runs=installed), \
+                 patch.object(private_ffmpeg, "fetch", side_effect=download) as fetch:
+                self.assertEqual(private_ffmpeg.ensure_ffmpeg(root / "bin"), "installed")
+                self.assertEqual(private_ffmpeg.ensure_ffmpeg(root / "bin"), "kept")
+                self.assertEqual(fetch.call_count, 1)
+            self.assertEqual(sorted(path.name for path in (root / "bin").iterdir()), ["ffmpeg.exe", "ffprobe.exe"])
+            self.assertFalse(list(root.glob("ffmpeg-*.zip")))
+
+    def test_altered_ffmpeg_is_refused_and_leaves_nothing_behind(self):
+        from build import private_ffmpeg
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source, hashes = self.ffmpeg_archive(root)
+            hashes["ffprobe.exe"] = "0" * 64
+            with patch.multiple(private_ffmpeg, RUNTIME_ROOT=root, EXECUTABLES=hashes, runs=lambda _path: False), \
+                 patch.object(private_ffmpeg, "fetch", side_effect=lambda _u, _s, target: target.write_bytes(source.read_bytes())):
+                with self.assertRaisesRegex(RuntimeError, "checksum"):
+                    private_ffmpeg.ensure_ffmpeg(root / "bin")
+            self.assertEqual(list((root / "bin").iterdir()), [])
+
+    def test_download_retries_and_only_publishes_a_verified_file(self):
+        from build import private_runtime
+        good = b"package"
+        with tempfile.TemporaryDirectory() as temporary, patch.object(private_runtime.time, "sleep"):
+            target = Path(temporary) / "package.zip"
+            answers = [ConnectionResetError("dropped"), io.BytesIO(b"damaged"), io.BytesIO(good)]
+            with patch("urllib.request.urlopen", side_effect=answers):
+                private_runtime.fetch("https://example.invalid/x", hashlib.sha256(good).hexdigest(), target)
+            self.assertEqual(target.read_bytes(), good)
+            target.unlink()
+            with patch("urllib.request.urlopen", side_effect=lambda *_a, **_k: io.BytesIO(b"damaged")):
+                with self.assertRaises(RuntimeError):
+                    private_runtime.fetch("https://example.invalid/x", hashlib.sha256(good).hexdigest(), target)
+            self.assertEqual(list(Path(temporary).iterdir()), [])
 
 
 class ProjectLayoutTests(unittest.TestCase):

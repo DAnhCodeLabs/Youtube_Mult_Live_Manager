@@ -14,7 +14,7 @@ from PySide2.QtWidgets import (QAbstractItemView, QButtonGroup, QFrame, QHBoxLay
                                QLineEdit, QMessageBox, QPushButton, QSizePolicy, QStyle, QStyledItemDelegate,
                                QTableView, QVBoxLayout, QWidget)
 
-from .theme import ACCENT, ACCENT_SOFT, BORDER, DIVIDER, MUTED, SURFACE, TEXT, TONES, TRACK
+from .theme import ACCENT, ACCENT_SOFT, DIVIDER, MUTED, SURFACE, TEXT, TONES, TRACK
 
 ROW_HEIGHT = 52
 HEADER_HEIGHT = 40

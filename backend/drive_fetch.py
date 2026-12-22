@@ -59,7 +59,6 @@ EARLY_REJECT_CODES = {
 }
 TRANSIENT_CODES = {"DRIVE_TIMEOUT", "DRIVE_NETWORK_ERROR", "DOWNLOAD_INCOMPLETE"}
 ACTIVE_STATES = {"checking", "queued", "downloading", "verifying", "retrying"}
-ITEM_ID = re.compile(r"[A-Za-z0-9_-]{8,80}")
 # Partial downloads are named "<video>.<download id>.part" (+ ".head" for the early probe copy).
 PARTIAL_NAME = re.compile(r"\.[A-Za-z0-9_-]{8,80}\.part(?:\.head)?$")
 

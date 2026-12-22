@@ -4,7 +4,6 @@ import argparse
 import getpass
 import hashlib
 import json
-import os
 import sys
 import threading
 import time

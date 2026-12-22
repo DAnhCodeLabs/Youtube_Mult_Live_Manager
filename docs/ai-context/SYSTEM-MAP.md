@@ -5,7 +5,7 @@
 StreamNexa is a Windows native desktop control plane for scheduled, finite and 24/7 YouTube livestreams. Version 1.8.0 uses **PySide2 / Qt 5 Widgets only**; on top of the single-pass (`once`) mode it has playlists (several local videos per live, which can be fetched from Google Drive links while the list is edited) and slow-ingest speed protection, all owned by the engine. The independent Python backend owns all business state and FFmpeg processes.
 
 ```text
-run.bat -> dev.py (Python launcher, setup is explicit)
+run.bat -> dev.py (Python launcher; installs missing parts first)
 Qt Widgets desktop (streamnexa_ui/__main__.py -> app.py)
     -> bridge.py: bounded worker dispatch + UI-thread callbacks/mailbox
     -> client.py: authenticated NDJSON/TCP on loopback

@@ -11,7 +11,7 @@ from typing import Any, Callable
 from PySide2.QtCore import QSize, QTimer, Qt, QUrl
 from PySide2.QtGui import QDesktopServices, QKeySequence
 from PySide2.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-                               QMainWindow, QMessageBox, QPushButton, QShortcut, QSizePolicy, QStackedWidget,
+                               QMainWindow, QPushButton, QShortcut, QSizePolicy, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 from .bridge import EngineBridge

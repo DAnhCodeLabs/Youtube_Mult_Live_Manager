@@ -52,14 +52,6 @@ def combine_duration(clock: str, milliseconds: str) -> str:
     return normalized
 
 
-def split_start_at(value: str) -> tuple[str, str]:
-    try:
-        parsed = datetime.strptime(value, "%d-%m-%Y %H:%M:%S")
-    except (TypeError, ValueError):
-        parsed = datetime.now().replace(microsecond=0)
-    return parsed.strftime("%d-%m-%Y"), parsed.strftime("%H:%M:%S")
-
-
 def split_duration(value: str) -> tuple[str, str]:
     match = re.fullmatch(r"(\d{1,4}:[0-5]\d:[0-5]\d)(?:\.(\d{1,3}))?", str(value or ""))
     if match is None:

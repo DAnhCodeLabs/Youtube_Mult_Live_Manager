@@ -6,13 +6,21 @@ runtimes) and prepares everything inside this checkout:
 * .runtime/backend-python312  pinned PSF CPython 3.12 (backend/build)
 * .venv                       backend virtual environment based on that runtime
 * .runtime/qt-python310       pinned PSF CPython 3.10 + PySide2 (UI)
+* bin/                        pinned FFmpeg/FFprobe
 * .runtime/cache/*            pip/Nuitka/NuGet/WiX caches
-* .runtime/tools/wix          optional local WiX tool (setup --packaging)
+* .runtime/tools/wix          optional local WiX tool (setup --packaging, implies --dev)
+* .runtime/setup-state.json   what the last complete setup installed
+
+`check` is the fast question run.bat asks before every start: is that setup complete and does it
+still match the checkout (after `git pull` too)? `setup --dev` adds the test/audit/build tools.
 """
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import ctypes
+import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -34,6 +42,8 @@ LEGACY_DATA = ("streams.json", "streams.json.bak", "runtime-state.json", "runtim
                "logs", "videos")
 LEGACY_BIN = ("ffmpeg.exe", "ffprobe.exe")
 DEV_PORT = 39767
+SETUP_STATE = ROOT / ".runtime/setup-state.json"
+SETUP_LOCK = ROOT / ".runtime/setup.lock"
 
 
 def _venv_home(venv: Path = VENV) -> Path | None:
@@ -65,24 +75,96 @@ def _run(arguments: list[str | Path], environment: dict[str, str]) -> None:
     subprocess.run([str(argument) for argument in arguments], cwd=ROOT, check=True, env=environment)
 
 
-def setup(packaging: bool = False) -> None:
+def setup_fingerprint(root: Path = ROOT) -> str:
+    """Everything that decides what setup installs; a new product version alone does not count."""
+    lines: list[str] = []
+    for name in ("pyproject.toml", "requirements-ui.txt", "build/private_runtime.py", "build/private_ffmpeg.py"):
+        for line in (root / name).read_text(encoding="utf-8").splitlines():
+            text = line.strip()
+            pinned = name.endswith((".toml", ".txt")) or text.startswith(("BACKEND =", "UI =", "VERSION =", "SHA256 ="))
+            if text and pinned and not text.startswith(("#", "version =")):
+                lines.append(text)
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
+
+
+def missing_parts() -> list[str]:
+    """Names of what a start still lacks; empty when the checkout is ready to run. Reads files only."""
+    from build.private_runtime import UI as UI_RUNTIME
+
+    parts = []
+    if not venv_is_healthy():
+        parts.append("Python backend")
+    if not (UI_RUNTIME.pythonw.is_file()
+            and (UI_RUNTIME.directory / "Lib/site-packages/PySide2/QtWidgets.pyd").is_file()):
+        parts.append("Python UI / PySide2")
+    if not all((BIN / name).is_file() and (BIN / name).stat().st_size for name in LEGACY_BIN):
+        parts.append("FFmpeg")
+    try:
+        recorded = json.loads(SETUP_STATE.read_text(encoding="utf-8")).get("fingerprint")
+    except (OSError, ValueError, AttributeError):
+        recorded = None
+    if recorded != setup_fingerprint():
+        parts.append("libraries")
+    return parts
+
+
+@contextmanager
+def setup_lock():
+    """Two windows opened at once must not install over each other."""
+    import msvcrt
+
+    SETUP_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with SETUP_LOCK.open("a+b") as handle:
+        handle.seek(0)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            raise RuntimeError("Another StreamNexa setup window is still installing. Wait for it to finish.") from None
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def _step(number: int, text: str) -> None:
+    print(f"[{number}/4] {text}", flush=True)
+
+
+def setup(packaging: bool = False, developer: bool = False) -> None:
     if os.name != "nt" or sys.version_info < (3, 10) or sys.maxsize <= 2**32:
         raise RuntimeError("Setup requires Windows x64 and a CPython >= 3.10 bootstrap interpreter.")
-    sys.path.insert(0, str(ROOT))
     from build.private_runtime import BACKEND as BACKEND_RUNTIME, ensure_runtime, local_environment
 
-    environment = local_environment()
-    base = ensure_runtime(BACKEND_RUNTIME)
-    if not venv_is_healthy():
-        # A venv whose base interpreter was removed or lives outside this
-        # checkout cannot be repaired in place; rebuild it from the pinned runtime.
-        _run([base, "-m", "venv", "--clear", VENV], environment)
-    _run([BACKEND, "-c", "import sys; assert sys.version_info[:2] == (3, 12) and sys.maxsize > 2**32"], environment)
-    _run([BACKEND, "-m", "pip", "install", "--upgrade", "pip==26.3"], environment)
-    _run([BACKEND, "-m", "pip", "install", "-e", ".[audit,build]"], environment)
-    _run([BACKEND, "-m", "build.prepare_ui_runtime"], environment)
-    if packaging:
-        install_local_wix(environment)
+    with setup_lock():
+        # An interrupted setup leaves no state behind, so the next start resumes it.
+        SETUP_STATE.unlink(missing_ok=True)
+        environment = local_environment()
+        _step(1, "Python 3.12 (engine)")
+        base = ensure_runtime(BACKEND_RUNTIME)
+        if not venv_is_healthy():
+            # A venv whose base interpreter was removed or lives outside this
+            # checkout cannot be repaired in place; rebuild it from the pinned runtime.
+            _run([base, "-m", "venv", "--clear", VENV], environment)
+        _run([BACKEND, "-c", "import sys; assert sys.version_info[:2] == (3, 12) and sys.maxsize > 2**32"], environment)
+        _step(2, "Python libraries")
+        extras = "service,audit,build" if developer or packaging else "service"
+        _run([BACKEND, "-m", "pip", "install", "--quiet", "--upgrade", "pip==26.3"], environment)
+        _run([BACKEND, "-m", "pip", "install", "--quiet", "-e", f".[{extras}]"],
+             {**environment, "PYTHONWARNINGS": "ignore"})  # setuptools' notice about editable installs
+        _step(3, "Python 3.10 + Qt 5 (interface)")
+        _run([BACKEND, "-m", "build.prepare_ui_runtime"], environment)
+        _step(4, "FFmpeg")
+        migrate_legacy_layout()
+        _run([BACKEND, "-m", "build.private_ffmpeg"], environment)
+        if packaging:
+            install_local_wix(environment)
+        temporary = SETUP_STATE.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"fingerprint": setup_fingerprint()}), encoding="utf-8")
+        os.replace(temporary, SETUP_STATE)
+    remaining = missing_parts()
+    if remaining:
+        raise RuntimeError("Still missing after setup: " + ", ".join(remaining))
     print("DEV_READY: open run.bat. Every runtime and cache lives inside this project; nothing was installed into Windows.")
 
 
@@ -143,14 +225,20 @@ def launch(arguments: list[str]) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("setup", "launch"))
+    parser.add_argument("command", choices=("setup", "check", "launch"))
     args, remainder = parser.parse_known_args()
     try:
+        sys.path.insert(0, str(ROOT))
+        if args.command == "check":
+            remaining = missing_parts()
+            if remaining:
+                print("Need to install: " + ", ".join(remaining))
+            return 1 if remaining else 0
         if args.command == "setup":
-            unknown = [value for value in remainder if value != "--packaging"]
+            unknown = [value for value in remainder if value not in {"--packaging", "--dev"}]
             if unknown:
-                parser.error("setup accepts only --packaging")
-            setup(packaging="--packaging" in remainder)
+                parser.error("setup accepts only --dev and --packaging")
+            setup(packaging="--packaging" in remainder, developer="--dev" in remainder)
             return 0
         result = launch(remainder)
         if result:

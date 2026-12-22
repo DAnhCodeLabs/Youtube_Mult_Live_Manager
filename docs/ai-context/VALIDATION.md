@@ -1,6 +1,18 @@
 # Architecture validation and migration evidence
 
-## Current version: 1.8.0 — 2026-12-21 (source; not packaged yet)
+## Current version: 1.8.0 — 2026-12-22 (source; not packaged yet)
+
+### 1.8.0 one-click setup on a clean machine — 2026-12-22
+
+A clone carries no runtimes and no FFmpeg. Before this change `run.bat` prepared both Pythons but never FFmpeg, so a fresh clone ended in "Missing development runtime. Run: run.bat" forever; it also installed the audit/build tools everywhere and could not see a half-finished setup or libraries changed by `git pull`. Now `dev.py check` (about 0.1 s before each start) compares the checkout with `.runtime/setup-state.json`, and setup installs only what running needs, FFmpeg included (`build/private_ffmpeg.py`, archive and executables pinned by SHA-256).
+
+Evidence (Windows 11, copies of the source without `.venv`/`.runtime`/`bin`, path with a space, PATH reduced to System32, own engine port): the real `run.bat` installed everything in 167 s and started the UI window and engine; a second start took 0.3 s and installed nothing; deleting `ffprobe.exe` after an interrupted setup was repaired by the next `run.bat`, which then started the app; with curl and tar unavailable the .NET fallback fetched and unpacked the runtime. Regressions: `FirstInstallTests` in `tests/test_devtools.py`.
+
+All `manage.py verify` steps were run as parallel groups: 280 backend, 43 packaging/devtools, 54 client/Qt tests, version gate, pip check, UI-runtime audit, source and BAT smokes passed. The backend audit step is red: Pillow 13.0.0 has CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9 (moderate, published 2026-12-22, no fixed release yet): an ImageMath divide by -1 on a crafted image crashes the process. Pillow is a build-only tool that draws the icon in `build/create_icon.py`, opens no image and uses no ImageMath, and is not installed by the normal setup. The gate is left as is: update the pin when a fix ships, before `manage.py release`.
+
+Not verified: a real VPS or Windows Server edition (the fallback path was simulated on Windows 11; Server Core lacks AVICAP32.dll that FFmpeg imports).
+
+Cleanup in the same change: `docs/reviews/` and the 1.6.0 screenshots were removed (Git history keeps them) along with unused imports and definitions.
 
 ### 1.8.0 pre-packaging acceptance (real run) — 2026-12-21
 
@@ -100,7 +112,7 @@ Evidence: `manage.py verify` exit 0 — version gate 1.6.0, pip-audit clean for 
 
 The Qt interface was rebuilt to the approved StreamNexa 2.0 design (sidebar with engine card; Livestream KPIs, paged table and detail/overview panel; Kho video with disk KPIs; filterable paged Nhật ký; two-column Telegram; three-step add/edit dialog). Commands, protocol `4`, the UI allowlist and every invariant are unchanged. The engine only adds display fields to existing results (`media` on inspect-video and stream projections after preflight, `disk` on list-videos); see DATA-FLOW.md.
 
-Evidence (source build, Windows 11): `manage.py verify` exit 0 — version gate 1.6.0, pip-audit clean for both runtimes, `pip check` clean, **265 tests (200 backend, 30 packaging/devtools, 35 client/Qt)**, source and actual `run.bat` launcher smoke. New tests cover the display fields, detail/KPI rendering, short pills for armed Drive jobs, disk KPIs, single-field millisecond duration and schedule toggle, and that every page fits the 1120×680 minimum window without scrollbars (offscreen tests use the Windows font folder so text is measured as on the desktop). Screens at 1280×760 and 1120×680 were rendered and reviewed; copies are in docs/ui-2.0/. The smoke harness cleanup now treats a child that exits during TerminateProcess as success (a pre-existing race seen once). No 1.6.0 MSI/ZIP was built: packaging was deliberately deferred while development continues, so the native build, artifact gate and target-OS checks for 1.6.0 remain open.
+Evidence (source build, Windows 11): `manage.py verify` exit 0 — version gate 1.6.0, pip-audit clean for both runtimes, `pip check` clean, **265 tests (200 backend, 30 packaging/devtools, 35 client/Qt)**, source and actual `run.bat` launcher smoke. New tests cover the display fields, detail/KPI rendering, short pills for armed Drive jobs, disk KPIs, single-field millisecond duration and schedule toggle, and that every page fits the 1120×680 minimum window without scrollbars (offscreen tests use the Windows font folder so text is measured as on the desktop). Screens at 1280×760 and 1120×680 were rendered and reviewed; the 1.6.0 screenshots are in Git history (`df23c85`). The smoke harness cleanup now treats a child that exits during TerminateProcess as success (a pre-existing race seen once). No 1.6.0 MSI/ZIP was built: packaging was deliberately deferred while development continues, so the native build, artifact gate and target-OS checks for 1.6.0 remain open.
 
 ## Packaged acceptance candidate: 1.5.2 — 2026-12-21
 
@@ -182,7 +194,7 @@ This was an old running process, not a VBS import/window-visibility failure. Clo
 
 ## Historical single-pass Qt desktop baseline: 1.5.0 — 2026-11-14
 
-Implementation and original decisions: [single-pass review](../reviews/2026-11-14-single-pass-design.md). Source changes cover models/media/source-frame inspection, manager completion/recovery, durable Drive activation/handoff, protocol capability, Qt controls/projections and notifications. Existing duration-loop and 24/7 modes remain regression targets. No external library or process boundary was added.
+Implementation and original decisions: the 2026-11-14 single-pass design review, kept in Git history (commit `df23c85`, `docs/reviews/`). Source changes cover models/media/source-frame inspection, manager completion/recovery, durable Drive activation/handoff, protocol capability, Qt controls/projections and notifications. Existing duration-loop and 24/7 modes remain regression targets. No external library or process boundary was added.
 
 The final release verification passed **220 tests**: 181 backend, 10 packaging, 29 client/Qt. Both pip advisory scans and dependency consistency passed. Source Qt and real VBS/pythonw smoke passed native visibility, authentication, four pages, single-instance focus, compiled-compatible form/model guards and engine availability after UI close. Smoke additionally runs actual synthetic-video inspection, save-only Ready, future once Waiting and durable Stop through the real daemon without publishing externally.
 
@@ -200,7 +212,7 @@ Final static validation: 163 path references, 63 Python files, 22 engine/UI comm
 
 The user requested a Python-only desktop and removal of React/Electron while preserving backend behavior. Because Server 2012 R2 is mandatory, PySide2/Qt 5 Widgets was selected instead of incompatible Qt 6. This changes the primary UI and packaging boundary, so the current maps and maintenance checks were revalidated across the new topology.
 
-Migration implementation/evidence: [Qt migration review](../reviews/2026-11-14-qt-migration.md). The review records source preservation, retired paths, target limitations and final executable gates. The production backend's 20 Python files are checked against the pre-migration source snapshot. UI/packaging tests formerly stored in backend/tests were migrated into tests; domain/runtime tests remain unchanged.
+Migration implementation/evidence: the 2026-11-14 Qt migration review, kept in Git history (commit `df23c85`, `docs/reviews/`). The review records source preservation, retired paths, target limitations and final executable gates. The production backend's 20 Python files are checked against the pre-migration source snapshot. UI/packaging tests formerly stored in backend/tests were migrated into tests; domain/runtime tests remain unchanged.
 
 ## Migration-verified contracts (historical 1.4)
 
@@ -223,7 +235,7 @@ Synthetic widget screenshots were inspected at 1060×650 and minimum 900×560, p
 
 ## Historical audit evidence
 
-Initial architecture audit: 2026-10-12 (141 tests); incremental media audit: 2026-10-27 (144 tests); architecture/defect review and repairs: 2026-11-14. The [historical defect report](../reviews/2026-11-14-system-bug-audit.md) and [1.3.2 repair record](../reviews/2026-11-14-remediation.md) describe the former Electron/Tk baseline, including F01–F18 and its 176-test release gates. Their deleted-source links and npm/Electron commands refer to that historical snapshot, not the current checkout. Historical audit probes intentionally reproduce old failures and must not be used as current acceptance tests.
+Initial architecture audit: 2026-10-12 (141 tests); incremental media audit: 2026-10-27 (144 tests); architecture/defect review and repairs: 2026-11-14. The historical defect report and 1.3.2 repair record, both kept in Git history (commit `df23c85`, `docs/reviews/`), describe the former Electron/Tk baseline, including F01–F18 and its 176-test release gates. Their deleted-source links and npm/Electron commands refer to that historical snapshot, not the current checkout. Historical audit probes intentionally reproduce old failures and must not be used as current acceptance tests.
 
 Original source/docs snapshot before migration: outside the repository under the task's temporary backup. Retired frontend/dependencies/artifacts are also outside the repository. There is no Git metadata; preservation relies on per-file fingerprints and snapshots, not Git provenance.
 

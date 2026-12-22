@@ -10,7 +10,7 @@ from pathlib import Path
 from PySide2.QtCore import QDateTime, QDir, QModelIndex, QStandardPaths, QTimer, Qt, Signal
 from PySide2.QtWidgets import (QAbstractItemView, QCheckBox, QDateTimeEdit, QDialog, QFileSystemModel, QFrame, QGridLayout,
                                QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QMessageBox, QPlainTextEdit, QSizePolicy,
+                               QPlainTextEdit, QSizePolicy,
                                QSpinBox, QStackedWidget, QTableView, QTreeView, QVBoxLayout, QWidget)
 
 from .contract import build_stream_input, split_duration
@@ -653,7 +653,6 @@ class LinkBox(QPlainTextEdit):
         super().keyPressEvent(event)
 
 
-DRIVE_ACTIVE = {"sending", "checking", "queued", "downloading", "verifying", "retrying"}
 # Short headline per failure; the full reason is shown under the list for the selected row.
 ERROR_TITLES = {
     "DRIVE_ACCESS_DENIED": "Link chưa chia sẻ công khai", "DRIVE_URL_INVALID": "Link không hợp lệ",

@@ -72,6 +72,7 @@ No active Tkinter or browser UI remains. Main window defaults to 1060×650 with 
 | `manage.py` | Python-only task runner for test/verify/build/MSI/artifact/release/run |
 | `build/metadata.py`, `build/check_version.py` | Product metadata from pyproject.toml and version gate |
 | `build/private_runtime.py` | Pinned PSF NuGet CPython 3.12.10 (backend) and 3.10.11 (UI): SHA-256, staged safe extraction, Authenticode; project-local pip/Nuitka/NuGet/dotnet/WiX caches |
+| `build/private_ffmpeg.py` | Pinned FFmpeg/FFprobe for a source checkout: verified download, atomic install into `bin/`, a working existing build is kept |
 | `build/prepare_ui_runtime.py` | Private checksum/signature-verified PSF Python 3.10 runtime and exact GUI package install |
 | `build/build_engine.py` | VS2022 native engine/supervisor/taskctl/checker compilation; pinned downlevel UCRT and app-local VC runtime staging; streaming business source unchanged |
 | `build/build_ui.py`, `build/ui_entry.py` | Standalone Qt Widgets build, resource staging, UCRT, license notices and exclusion of WebEngine/QML |
@@ -81,7 +82,7 @@ No active Tkinter or browser UI remains. Main window defaults to 1060×650 with 
 | `build/target_check.py` | Standalone per-machine OS identity and isolated native Qt/supervisor/engine/FFmpeg acceptance report; optional read-only installed-task ownership check |
 | `build/distribute.py` | Package the acceptance guide and portable ZIP, then MSI/ZIP SHA256SUMS after artifact gates |
 | `build/smoke_ui.py`, `build/window_probe.py` | Source/compiled UI or real BAT/Python launcher smoke, native Win32 visibility scoped to owned process trees, isolated daemon/data/port and owned cleanup |
-| `dev.py`, `run.bat` | Python source setup/launch/error handling; BAT health-checks `.venv`, bootstraps the pinned runtime with Windows curl/tar only when no private interpreter exists, then forwards CLI to windowless backend Python and the private UI Python; `dev.py setup` rebuilds a venv whose base is missing or outside the checkout |
+| `dev.py`, `run.bat` | Python source setup/launch/error handling; BAT health-checks `.venv`, runs `dev.py check` and, when anything is missing or changed, `dev.py setup`; it bootstraps the pinned runtime with Windows curl/tar (.NET fallback) only when no private interpreter exists, then forwards CLI to windowless backend Python and the private UI Python; `dev.py setup` rebuilds a venv whose base is missing or outside the checkout |
 | `devtools/windows.py` | Native Authenticode/expected primary publisher check (PSF wrapper retained); Task Scheduler in-memory XML and WindowsInstaller metadata via Python COM |
 
 `tests/test_packaging.py`, `tests/test_devtools.py`, `tests/test_client.py`, `tests/test_qt_ui.py` own desktop/release tests. `backend/tests/test_runtime_safety.py` continues to own existing persistence/concurrency regression contracts.

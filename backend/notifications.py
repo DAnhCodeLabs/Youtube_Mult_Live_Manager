@@ -39,8 +39,6 @@ HEADERS = {
     "completed_degraded": ("🟠", "Dừng an toàn"),
     "failed": ("❌", "Cần xử lý"),
 }
-TITLES = {kind: f"{icon} {title}" for kind, (icon, title) in HEADERS.items()}
-
 PRIORITIES = {
     "failed": 0,
     "stopped": 0,

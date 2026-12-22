@@ -4,8 +4,21 @@ StreamNexa 1.8.0 — Python Desktop
 Chạy bản dev
 ------------
 1. Không cần cài Python hay công cụ nào vào Windows.
-2. Mở run.bat. Lần đầu (hoặc khi runtime hỏng) BAT tự chuẩn bị mọi thứ
-   bên trong thư mục dự án rồi mới chạy hệ thống.
+2. Mở run.bat. BAT tự kiểm tra và cài những gì còn thiếu vào trong thư mục
+   dự án (Python, thư viện, Qt, FFmpeg) rồi mở ứng dụng.
+
+Cài trên VPS mới
+----------------
+1. Cài Git, rồi tải mã nguồn: git clone <link repo>
+2. Mở run.bat và giữ cửa sổ tới khi ứng dụng hiện lên. Lần đầu tải khoảng
+   300 MB, cần 2 GB ổ đĩa trống. Mất mạng giữa chừng thì mở lại run.bat.
+3. Cấu hình live, khóa luồng và video không nằm trong Git: nhập lại trên VPS.
+Cập nhật: git pull rồi mở run.bat; thư viện thay đổi sẽ tự cài thêm.
+Engine đang chạy vẫn giữ mã cũ: khi không có live, khởi động lại VPS (hoặc
+kết thúc pythonw.exe trong Task Manager) trước khi mở run.bat.
+Yêu cầu: Windows x64 có giao diện (Desktop Experience).
+Tự chạy sau khi VPS khởi động lại là tùy chọn, bật bằng terminal quyền
+Administrator: .venv\Scripts\python.exe -m devtools.background install
 
 Bố cục thư mục:
   data/                       dữ liệu bản dev: cấu hình, khóa (đã mã hóa),
@@ -25,19 +38,18 @@ Mọi runtime và cache nằm trong dự án:
   .runtime/tools/wix          WiX 6.0.2 (chỉ khi cần đóng gói)
 Gói Python được ghim SHA-256 và kiểm chữ ký Authenticode của PSF.
 Sửa/dựng lại thủ công: .runtime\backend-python312\python.exe -I dev.py setup
+Thêm công cụ kiểm thử (cần cho verify): .venv\Scripts\python.exe dev.py setup --dev
 Thêm công cụ đóng gói: .venv\Scripts\python.exe dev.py setup --packaging
 
 run.bat chỉ gọi launcher Python. Cửa sổ BAT tự đóng sau khi khởi chạy;
 engine và giao diện chạy bằng pythonw, không cần giữ terminal.
-.venv mất Python gốc (ví dụ Python hệ thống bị gỡ) được phát hiện và dựng
-lại tự động. Không tự cài Scheduled Task.
+.venv mất Python gốc, cài dở hoặc thiếu file được phát hiện và cài bù tự động. Không tự cài Scheduled Task.
 Chạy kiểm tra: .venv\Scripts\python.exe manage.py verify
 Chạy chẩn đoán: .venv\Scripts\python.exe manage.py run
 
 Toàn bộ mã ứng dụng và script vận hành do dự án duy trì đã là Python;
 run.bat là điểm vào duy nhất bằng batch theo yêu cầu. Không còn script
 PowerShell/VBScript trong đường chạy. XML/TOML là dữ liệu khai báo.
-Ảnh giao diện: docs/ui-2.0/.
 
 Tính năng mới của 1.8.0
 -----------------------

@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-from pathlib import Path
 
 from build.build_engine import copy_ucrt, find_ucrt_directory, copy_msvc_runtime
 from build.metadata import ROOT, get_version, project_metadata
