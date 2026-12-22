@@ -330,6 +330,31 @@ class FirstInstallTests(unittest.TestCase):
         self.assertLess(lines.index(":setup"), line)
         self.assertLess(line, lines.index(":launch"))
 
+    def test_run_bat_never_takes_a_python_that_cannot_start_for_success(self):
+        # Server 2012 R2 without the Universal C Runtime: python.exe ends with 0xC0000135, a negative code.
+        launcher = (ROOT / "run.bat").read_text(encoding="utf-8")
+        commands = [line for line in launcher.splitlines() if not line.startswith("rem")]
+        self.assertFalse([line for line in commands if "errorlevel 1" in line.lower()])
+        self.assertLess(launcher.index("call :ucrt"), launcher.index("dev.py setup"))
+        self.assertIn("KB2999226", launcher)
+
+    def test_unknown_publisher_root_falls_back_to_the_pinned_archive(self):
+        from build import private_runtime
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "python-9.nupkg"
+            with zipfile.ZipFile(archive, "w") as package:
+                for name in ("python.exe", "pythonw.exe", "include/Python.h", "Lib/venv/__init__.py"):
+                    package.writestr(f"tools/{name}", name)
+            runtime = private_runtime.PrivateRuntime("9", hashlib.sha256(archive.read_bytes()).hexdigest(), root / "runtime")
+            with patch.object(private_runtime.PrivateRuntime, "archive", archive), \
+                 patch.object(private_runtime, "RUNTIME_ROOT", root), \
+                 patch("devtools.windows.verify_psf_signature", side_effect=RuntimeError("0x800b0109")):
+                self.assertEqual(private_runtime.ensure_runtime(runtime), runtime.python)
+                runtime.python.write_bytes(b"altered")
+                with self.assertRaises(RuntimeError):
+                    private_runtime.ensure_runtime(runtime)
+
     def ffmpeg_archive(self, root: Path) -> tuple[Path, dict[str, str]]:
         source = root / "source.zip"
         hashes = {}

@@ -158,6 +158,12 @@ def runtime_is_intact(runtime: PrivateRuntime) -> bool:
                                            runtime.directory / "Lib/venv/__init__.py"))
 
 
+def _same_as_archive(runtime: PrivateRuntime, executable: Path) -> bool:
+    _download(runtime)  # keeps a verified archive that is already there
+    with zipfile.ZipFile(runtime.archive) as source:
+        return source.read(f"tools/{executable.name}") == executable.read_bytes()
+
+
 def ensure_runtime(runtime: PrivateRuntime) -> Path:
     """Download, verify and extract one pinned runtime; returns python.exe."""
     if not runtime_is_intact(runtime):
@@ -171,5 +177,11 @@ def ensure_runtime(runtime: PrivateRuntime) -> Path:
         from devtools.windows import verify_psf_signature
 
         for executable in (runtime.python, runtime.pythonw):
-            verify_psf_signature(executable)
+            try:
+                verify_psf_signature(executable)
+            except RuntimeError:
+                # An old Windows may not know the publisher's root certificate. The same proof then
+                # comes from the archive, which is pinned by SHA-256.
+                if not _same_as_archive(runtime, executable):
+                    raise
     return runtime.python

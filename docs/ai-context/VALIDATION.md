@@ -2,6 +2,12 @@
 
 ## Current version: 1.8.0 — 2026-12-22 (source; not packaged yet)
 
+### 1.8.0 first real VPS (Windows PowerShell 4 era, taken for Server 2012 R2) — 2026-12-22
+
+- Failure reported by the operator: run.bat printed only "The system cannot find the path specified." and then could not find `.venv\Scripts\pythonw.exe`. Cause: without the Universal C Runtime the extracted python.exe ends with 0xC0000135; `if errorlevel 1` does not catch negative codes (reproduced), so setup was taken for finished.
+- Fix: exit codes are compared with 0; when `System32\ucrtbase.dll` is absent run.bat installs Microsoft's KB2999226 (pinned SHA-256, administrator prompt) before anything else and says when a restart or KB2919355 is needed. A publisher root unknown to an old Windows falls back to comparing the interpreter with the pinned archive.
+- Simulated on Windows 11 with the real run.bat (restart needed, update refused, unloadable Python, install without curl/tar). The update itself and the rest of the setup on that VPS are still to be confirmed there.
+
 ### 1.8.0 endurance — 2026-12-22
 
 - Soak 1 (60 min, 5 lives, 14 drops, real daemon/FFmpeg, loopback ingest): two timed lives 3600.1/3600 s, engine private memory 32–37 MB with no growth, no traceback. **It found a defect:** at minute 47 the machine stalled during a playlist hand-over, FFmpeg exited before `AssignProcessToJobObject` (error 5), and the live was ended as a permanent error.

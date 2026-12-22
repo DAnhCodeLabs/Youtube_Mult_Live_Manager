@@ -28,6 +28,9 @@
 `run.bat` tự cài những gì máy còn thiếu: Python, thư viện, Qt và FFmpeg. Lần đầu tải khoảng 300 MB, cần 2 GB ổ đĩa trống. Mọi thứ nằm trong thư mục dự án; trong Windows chỉ có thêm một tác vụ tự chạy nếu bạn đồng ý. Mất mạng giữa chừng thì mở lại `run.bat` để cài tiếp.
 
 > [!NOTE]
+> **Windows Server 2012 R2:** nếu thiếu, `run.bat` tự cài bản cập nhật KB2999226 của Microsoft mà Python cần, và báo nếu phải khởi động lại máy. Dùng Git 2.55, dòng cuối còn hỗ trợ Windows này.
+
+> [!NOTE]
 > Cấu hình live, khóa luồng và video không nằm trong Git. Khi chuyển sang máy mới, bạn nhập lại trên máy đó.
 
 ## Cập nhật
