@@ -35,7 +35,7 @@ def _is_link(path: Path) -> bool:
 def source_files(root: Path) -> list[Path]:
     selected = set()
     for entry in root.iterdir():
-        if entry.is_file() and not entry.is_symlink() and (entry.name in {".gitignore", "README.txt", "requirements-ui.txt"}
+        if entry.is_file() and not entry.is_symlink() and (entry.name in {".gitignore", "README.md", "requirements-ui.txt"}
                 or entry.suffix.lower() in EXTENSIONS - {".json"}):
             selected.add(entry)
     for name in ROOTS:

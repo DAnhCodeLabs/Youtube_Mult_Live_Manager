@@ -1,0 +1,143 @@
+# StreamNexa
+
+Ứng dụng Windows phát nhiều livestream YouTube cùng lúc từ video có sẵn: đặt lịch, lặp theo thời lượng, chạy 24/7 hoặc phát hết danh sách rồi dừng. Engine chạy độc lập, đóng giao diện thì live vẫn tiếp tục.
+
+**Phiên bản:** 1.8.0 · **Chạy trên:** Windows 64-bit có giao diện (Windows 10/11, Windows Server bản Desktop Experience)
+
+## Mục lục
+
+- [Cài đặt](#cài-đặt)
+- [Cập nhật](#cập-nhật)
+- [Tính năng](#tính-năng)
+- [Yêu cầu của video](#yêu-cầu-của-video)
+- [Tự chạy khi máy khởi động lại](#tự-chạy-khi-máy-khởi-động-lại)
+- [Bảo mật](#bảo-mật)
+- [Dành cho phát triển](#dành-cho-phát-triển)
+- [Đóng gói bộ cài](#đóng-gói-bộ-cài)
+
+## Cài đặt
+
+1. Cài [Git cho Windows](https://git-scm.com/download/win), rồi tải mã nguồn:
+
+   ```powershell
+   git clone https://github.com/DAnhCodeLabs/Youtube_Mult_Live_Manager.git
+   ```
+
+2. Mở `run.bat` trong thư mục vừa tải và giữ cửa sổ tới khi ứng dụng hiện lên.
+
+`run.bat` tự cài những gì máy còn thiếu: Python, thư viện, Qt và FFmpeg. Lần đầu tải khoảng 300 MB, cần 2 GB ổ đĩa trống. Mọi thứ nằm trong thư mục dự án, không cài gì vào Windows. Mất mạng giữa chừng thì mở lại `run.bat` để cài tiếp.
+
+> [!NOTE]
+> Cấu hình live, khóa luồng và video không nằm trong Git. Khi chuyển sang máy mới, bạn nhập lại trên máy đó.
+
+## Cập nhật
+
+```powershell
+git pull
+```
+
+Sau đó mở `run.bat`; thư viện nào thay đổi sẽ tự cài thêm.
+
+> [!IMPORTANT]
+> Engine đang chạy vẫn giữ mã cũ. Khi không có live hay lịch chờ, khởi động lại máy (hoặc kết thúc `pythonw.exe` trong Task Manager) trước khi mở `run.bat`.
+
+## Tính năng
+
+### Cách phát
+
+| Chế độ | Khi nào dừng |
+|---|---|
+| Lặp theo thời lượng | Phát đủ thời lượng đã nhập |
+| Liên tục 24/7 | Khi bạn bấm Dừng |
+| Phát một lượt | Hết video, hoặc hết video cuối của danh sách |
+
+- **Lưu cấu hình không tự phát.** Live chỉ chạy khi bạn bấm Bắt đầu hoặc Lưu & kích hoạt lịch.
+- **Phát đủ thời lượng.** Mất mạng, mất điện hay mạng chậm thì ứng dụng phát bù phần còn thiếu, thường chỉ lệch vài giây. Gián đoạn vượt quỹ phục hồi (mặc định 30 phút) thì live dừng và báo lại.
+- **Phát tiếp đúng chỗ.** Sau khi gián đoạn, live nối lại ở vị trí đang dở, có thể lặp lại vài giây.
+
+### Danh sách phát và Google Drive
+
+- Phát nối 2–200 video, theo thứ tự hoặc ngẫu nhiên. Mỗi lần chuyển video có một khoảng nối ngắn. Video hỏng hoặc bị mất được bỏ qua.
+- Dán nhiều link Google Drive, mỗi dòng một link: ứng dụng tải và kiểm tra ngay lúc tạo danh sách, không chờ tới giờ live.
+- Link chưa chia sẻ công khai, file không phải video hoặc sai định dạng được báo sớm kèm lý do.
+- Video đã tải nằm trong kho của ứng dụng, nên lúc phát không còn phụ thuộc Drive.
+
+### Giữ live ổn định
+
+- **Bù chậm:** sau một đợt nghẽn ngắn, live tự đuổi kịp ở tốc độ tối đa 1,1x.
+- **Tự nối lại:** chỉ khi kết nối riêng của một live bị chậm kéo dài, tối đa 3 lần mỗi giờ. Nếu cả đường truyền hoặc máy quá tải, ứng dụng chỉ cảnh báo.
+- **Server dự phòng:** tự chuyển khi server chính của YouTube không kết nối được 2 lần liên tiếp.
+- **Cảnh báo băng thông:** khai báo tốc độ upload ở ô "Upload ước tính" để được báo khi sắp vượt 80%.
+- **Telegram:** báo khi live bắt đầu, hoàn thành, mất kết nối, phục hồi, phát chậm hoặc cần xử lý.
+
+## Yêu cầu của video
+
+Ứng dụng phát nguyên hình ảnh gốc, không mã hóa lại, nên video phải đúng định dạng:
+
+| Mục | Yêu cầu |
+|---|---|
+| Hình ảnh | H.264 8-bit (`yuv420p`), quét liên tục (progressive) |
+| Tốc độ khung hình | Cố định (CFR), tối đa 60 fps |
+| Độ phân giải | Tối đa 8K |
+| Âm thanh | Bắt buộc có, dạng AAC |
+
+Video không đạt được báo ngay khi chọn, kèm lý do.
+
+## Tự chạy khi máy khởi động lại
+
+Mặc định engine không tự chạy sau khi Windows khởi động lại. Để live đang dở được phát tiếp mà không cần mở ứng dụng, mở PowerShell **quyền Administrator** trong thư mục dự án rồi chạy:
+
+```powershell
+.venv\Scripts\python.exe -m devtools.background install
+```
+
+Thay `install` bằng `status` để xem trạng thái, `uninstall` để gỡ.
+
+> [!NOTE]
+> Nếu mất kết nối quá lâu, YouTube có thể tự kết thúc buổi live. Ứng dụng không điều khiển được việc này.
+
+## Bảo mật
+
+- Khóa luồng và thông tin Telegram được mã hóa bằng Windows DPAPI và gắn với máy: chép file sang máy khác sẽ không đọc được, cần nhập lại.
+- Khóa luồng được che trong nhật ký và không gửi ngược về giao diện. Khi sửa live, để trống ô khóa để giữ khóa cũ.
+- Thư mục `data/` (cấu hình, khóa, nhật ký, video) không được đưa lên Git.
+- Ứng dụng không tự xóa video đã tải xong.
+
+## Dành cho phát triển
+
+| Thư mục | Nội dung |
+|---|---|
+| `backend/` | Engine: lịch, phát, phục hồi (Python 3.12) |
+| `streamnexa_ui/` | Giao diện PySide2 / Qt 5 (Python 3.10) |
+| `build/`, `devtools/` | Chuẩn bị môi trường, đóng gói, công cụ vận hành |
+| `tests/`, `backend/tests/` | Kiểm thử |
+| `docs/ai-context/` | [Tài liệu kiến trúc](docs/ai-context/README.md) và [kết quả kiểm thử](docs/ai-context/VALIDATION.md) |
+| `data/`, `bin/`, `.venv/`, `.runtime/` | Dữ liệu, FFmpeg và môi trường chạy; tự tạo, không có trong Git |
+
+Cài thêm công cụ kiểm thử, chạy toàn bộ kiểm tra, hoặc chạy ứng dụng kèm chẩn đoán:
+
+```powershell
+.venv\Scripts\python.exe dev.py setup --dev
+```
+```powershell
+.venv\Scripts\python.exe manage.py verify
+```
+```powershell
+.venv\Scripts\python.exe manage.py run
+```
+
+Qt 5 được giữ lại để hướng tới Windows Server 2012 R2. Quy tắc khi sửa mã nằm trong [AGENTS.md](AGENTS.md).
+
+## Đóng gói bộ cài
+
+```powershell
+.venv\Scripts\python.exe dev.py setup --packaging
+```
+```powershell
+.venv\Scripts\python.exe manage.py release
+```
+
+Kết quả nằm trong `artifacts/`: bộ cài MSI, gói ZIP và mã kiểm tra SHA-256. Máy sử dụng bộ cài không cần Python. Chương trình cài vào Program Files, dữ liệu nằm ở `C:\ProgramData\StreamNexa`.
+
+- Bộ cài chưa được ký số, nên Windows có thể hiện cảnh báo khi cài.
+- Việc cài đặt và khởi động lại trên Windows Server 2012 R2, Windows 10 và Windows 11 chưa được nghiệm thu trên máy thật. Trong gói ZIP có `KIEM-THU-WINDOWS.txt` hướng dẫn từng bước thử.

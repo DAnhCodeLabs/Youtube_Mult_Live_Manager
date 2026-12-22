@@ -38,6 +38,6 @@ There is no database server and no web application server. Durable state is stor
 1. Executable source and manifest files.
 2. Tests that exercise the contract.
 3. This architecture map.
-4. User-facing `README.txt` and historical research notes.
+4. User-facing `README.md` and historical research notes.
 
 If levels disagree, revalidate the narrower source path and update this map. Do not copy secrets or operational payloads into documentation.

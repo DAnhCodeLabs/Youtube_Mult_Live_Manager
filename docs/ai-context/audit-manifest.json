@@ -3,10 +3,10 @@
   "auditedAt": "2026-12-22",
   "description": "Architecture-relevant source baseline; excludes generated artifacts, binaries, dependencies, secrets and runtime data.",
   "sourceFileCount": 105,
-  "aggregateSha256": "ab094df62ce6fa0c4ec8f7dca97e1c623773c8d9e75edffec89e8f14f3838718",
+  "aggregateSha256": "a8c9ade338c301fba8146961cbe72d25c515056c8032631c0bcde12c741cb672",
   "files": {
     ".gitignore": "a51f142a85b7fdc43239f813f46a356d10c2db57f01d1065d2c2b4407d9ead9e",
-    "README.txt": "87c78d4ffd6b5d80564b4153f9481b0169d647a2c00aa8de5f6e1c8fa556c142",
+    "README.md": "22f61f07a5826e4751e2a5b050b977eab4aced947c0950cb836259292bf60783",
     "backend/__init__.py": "bab89fa51df56cd41ae965ce18161bfa1b9b19e378797b65ff4823d68a1f8c7a",
     "backend/atomic_store.py": "4fb3698b3e9e508dd7ef9ca8b267ba3e104e41beec82edddd83b68a11c71d26a",
     "backend/calibration_store.py": "aeca5e8a55ab932398cb4f8c10667697dbe5a0d682354d3b96ac11715fd5b216",
