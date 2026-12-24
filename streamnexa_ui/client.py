@@ -18,7 +18,6 @@ REQUIRED_CAPABILITIES = {
     "super-light-output-v3",
     "dual-clock-hard-cap-v2",
     "media-clock-v1",
-    "duration-calibration-v1",
     # A UI that edits playlists and the speed-guard mode must never talk to an engine without them.
     "playlist-v1",
     "speed-guard-v1",

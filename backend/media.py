@@ -70,11 +70,12 @@ class StreamPlan:
     reason: str
     audio_bitrate_kbps: int = 128
     audio_sample_rate: int = 44_100
+    video_label: str = "H.264"
 
     @property
     def label(self) -> str:
         return (
-            "Siêu nhẹ — Copy video H.264 + "
+            f"Siêu nhẹ — Copy video {self.video_label} + "
             f"chuẩn hóa AAC {self.audio_bitrate_kbps} Kbps/{self.audio_sample_rate // 1000 if self.audio_sample_rate % 1000 == 0 else self.audio_sample_rate / 1000:g} kHz"
         )
 
@@ -359,6 +360,10 @@ def media_advisories(media: MediaInfo) -> tuple[str, ...]:
     return tuple(advisories)
 
 
+# Copied to YouTube as they are. H.265 travels as enhanced RTMP ("hvc1"), which YouTube Live accepts.
+VIDEO_CODECS = {"h264": "H.264", "hevc": "H.265"}
+
+
 def create_stream_plan(
     media: MediaInfo,
 ) -> StreamPlan:
@@ -367,15 +372,15 @@ def create_stream_plan(
     video = media.video
     deinterlace = video.field_order not in {"progressive", "unknown"}
     audio = media.audio
-    if video.codec != "h264":
+    if video.codec not in VIDEO_CODECS:
         raise MediaProbeError(
             "VIDEO_CODEC_UNSUPPORTED",
-            f"Video dùng {video.codec.upper() or 'codec không xác định'}; hãy xuất lại H.264 + AAC.",
+            f"Video dùng {video.codec.upper() or 'codec không xác định'}; hãy xuất lại H.264 hoặc H.265, âm thanh AAC.",
         )
     if video.pixel_format not in {"yuv420p", "yuvj420p"}:
         raise MediaProbeError(
             "VIDEO_PIXEL_FORMAT_UNSUPPORTED",
-            f"Pixel format {video.pixel_format or 'không xác định'} không thể Copy an toàn; hãy xuất H.264 8-bit yuv420p.",
+            f"Pixel format {video.pixel_format or 'không xác định'} không thể Copy an toàn; hãy xuất H.264 hoặc H.265 8-bit yuv420p.",
         )
     if video.width % 2 or video.height % 2:
         raise MediaProbeError(
@@ -411,12 +416,12 @@ def create_stream_plan(
     if not media.timestamps_monotonic:
         raise MediaProbeError(
             "VIDEO_TIMESTAMPS_INVALID",
-            "Timeline/DTS của video không tăng liên tục; hãy xuất lại CFR H.264/AAC để tránh giật hoặc mất đồng bộ.",
+            "Timeline/DTS của video không tăng liên tục; hãy xuất lại CFR H.264 hoặc H.265, âm thanh AAC, để tránh giật hoặc mất đồng bộ.",
         )
     if audio is None:
         raise MediaProbeError(
             "AUDIO_STREAM_REQUIRED",
-            "Video không có audio; ứng dụng không tạo audio giả. Hãy xuất H.264 + AAC.",
+            "Video không có audio; ứng dụng không tạo audio giả. Hãy xuất kèm âm thanh AAC.",
         )
     if audio.codec != "aac":
         raise MediaProbeError(
@@ -440,7 +445,8 @@ def create_stream_plan(
         target_frame_rate=video.frame_rate,
         target_bitrate_kbps=0,
         deinterlace=False,
-        reason="Copy video H.264 và chuẩn hóa audio AAC cho YouTube Live",
+        video_label=VIDEO_CODECS[video.codec],
+        reason=f"Copy video {VIDEO_CODECS[video.codec]} và chuẩn hóa audio AAC cho YouTube Live",
         audio_bitrate_kbps=128 if audio.channels <= 2 else 384,
         audio_sample_rate=44_100 if audio.channels <= 2 else 48_000,
     )
@@ -501,5 +507,7 @@ def build_ffmpeg_args(
         # Timeout I/O + keepalive giúp supervisor nhận biết peer chết; watchdog progress vẫn là lớp
         # bảo vệ thứ hai.
         args.extend(["-rw_timeout", "15000000", "-tcp_keepalive", "1", "-tcp_nodelay", "1", "-rtmp_live", "live"])
+        if media.video.codec == "hevc":
+            args.extend(["-rtmp_enhanced_codecs", "hvc1"])
     args.append(output_url)
     return args

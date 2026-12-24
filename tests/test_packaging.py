@@ -16,7 +16,7 @@ from unittest.mock import patch
 from backend import supervisor, taskctl
 from streamnexa_ui.runtime import RuntimePaths, ensure_engine
 from streamnexa_ui.client import EngineClient, EngineClientError
-from build.window_probe import listener_pid, has_console, wait_process_exit
+from build.window_probe import listener_pid, has_console, process_started, process_tree, wait_process_exit
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,6 +101,23 @@ class PackagingRuntimeTests(unittest.TestCase):
                 client.close()
                 if engine_pid is not None:
                     self.assertTrue(wait_process_exit(engine_pid))
+
+    @unittest.skipUnless(os.name == "nt", "Windows process contract")
+    def test_process_tree_ignores_children_of_an_earlier_owner_of_the_pid(self) -> None:
+        # A verify run was silently terminated: its long-dead parent's PID had been reused by the smoke.
+        child = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE,
+                                 creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            self.assertIn(child.pid, process_tree(os.getpid()))
+            actual = process_started
+
+            def reused_pid(pid: int) -> int | None:
+                return actual(child.pid) + 1 if pid == os.getpid() else actual(pid)
+
+            with patch("build.window_probe.process_started", side_effect=reused_pid):
+                self.assertEqual(process_tree(os.getpid()), {os.getpid()})
+        finally:
+            child.communicate(b"\n", timeout=10)
 
     def test_smoke_terminates_only_owned_processes(self) -> None:
         smoke = (ROOT / "build/smoke_ui.py").read_text(encoding="utf-8")

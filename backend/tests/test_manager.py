@@ -83,7 +83,7 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         )
         with self.assertRaises(BusinessError) as raised:
             await self.manager.add(self.config())
-        self.assertEqual(raised.exception.code, "VIDEO_CODEC_UNSUPPORTED")
+        self.assertEqual(raised.exception.code, "VIDEO_PIXEL_FORMAT_UNSUPPORTED")  # H.265 is accepted in 8-bit only
         self.assertEqual(self.manager.snapshot(), [])
         self.assertEqual(self.manager.store.load(), [])
 

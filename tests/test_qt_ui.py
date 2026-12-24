@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PySide2.QtCore import QObject, Signal, Qt
-from PySide2.QtWidgets import QApplication, QDialog, QLineEdit
+from PySide2.QtWidgets import QPushButton, QApplication, QDialog, QLineEdit
 
 from streamnexa_ui.app import MainWindow, PAGE_SIZE
 from streamnexa_ui.bridge import EngineBridge, EventMailbox, UI_COMMANDS
@@ -428,7 +428,7 @@ class QtInterfaceTests(unittest.TestCase):
                  "audioCodec": "aac", "sampleRate": 48000, "bitrateKbps": 14500}
         self.window.set_streams({"streams": [
             self.stream("Live", id=1, name="Fireplace", mediaSentMs=3_600_000, mediaTargetMs=7_200_000, media=media,
-                        streamKeyConfigured=True, streamKeyHint="x7Qk", retryCount=2, compensationMs=1240),
+                        streamKeyConfigured=True, streamKeyHint="x7Qk", retryCount=2),
             self.stream("Error", id=2, name="Broken")]})
         self.assertEqual(self.window.kpi_live.value.text(), "1")
         self.assertEqual(self.window.kpi_attention.value.text(), "1")
@@ -446,6 +446,16 @@ class QtInterfaceTests(unittest.TestCase):
         self.assertNotIn("FAKE_KEY", self.window.detail_meta.text())
         self.assertTrue(self.window.stop_button.isVisible() or not self.window.isVisible())
         self.assertIn("50%", self.window.stream_model.data(self.window.stream_model.index(0, 3)))
+
+    def test_h265_is_named_and_no_manual_calibration_is_offered(self):
+        media = {"videoCodec": "hevc", "width": 3840, "height": 2160, "frameRate": 30.0, "pixelFormat": "yuv420p",
+                 "audioCodec": "aac", "sampleRate": 48000, "bitrateKbps": 23500}
+        self.window.set_streams({"streams": [self.stream("Ended", id=1, name="4K", media=media)]})
+        self.window.stream_table.selectRow(0)
+        facts = {name.text(): value.text() for name, value in self.window.detail_rows if not name.isHidden()}
+        self.assertIn("2160p30 · H.265", facts["Định dạng"])
+        self.assertNotIn("Bù hiệu chỉnh", facts)
+        self.assertFalse([item for item in self.window.findChildren(QPushButton) if "Hiệu chỉnh" in item.text()])
 
     def test_armed_drive_job_shows_short_pill_but_keeps_full_state(self):
         self.window.set_jobs({"jobs": [{"clientId": "armed", "status": "downloading", "armed": True, "downloadedBytes": 1,

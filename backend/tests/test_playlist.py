@@ -9,6 +9,7 @@ from backend import playlist
 from backend.config_store import ConfigStore
 from backend.models import RuntimeStream, StreamConfig, ValidationError, validate_config
 from backend.session_recovery import SessionRecoveryMixin
+from backend.single_pass import REPLAY_LIMIT_US, balanced_resume_us
 
 
 def config(items: list[str], *, mode: str = "repeat_duration", order: str = "sequential") -> StreamConfig:
@@ -56,6 +57,24 @@ class OrderTests(unittest.TestCase):
         self.assertTrue(playlist.item_finished(29_000_000, 30_000_000))
         self.assertFalse(playlist.item_finished(20_000_000, 30_000_000))
         self.assertFalse(playlist.item_finished(0, 0))
+
+
+class BalancedResumeTests(unittest.TestCase):
+    def test_replays_are_kept_small_and_never_add_up(self) -> None:
+        for gop in (1_000_000, 2_000_000, 4_000_000, 10_000_000):
+            with self.subTest(gop=gop):
+                surplus, position = 0, 0
+                for step in range(1, 200):  # a drop about every 7.3 s of a very bad connection
+                    position += 7_300_000
+                    before = position // gop * gop
+                    start = balanced_resume_us(position, before, before + gop, surplus)
+                    surplus += position - start
+                    self.assertLessEqual(abs(surplus), max(REPLAY_LIMIT_US, gop), f"after {step} drops")
+
+    def test_a_few_drops_replay_and_skip_nothing(self) -> None:
+        self.assertEqual(balanced_resume_us(9_500_000, 8_000_000, 10_000_000, 0), 8_000_000)
+        self.assertEqual(balanced_resume_us(9_500_000, 8_000_000, 10_000_000, 1_500_000), 10_000_000)
+        self.assertEqual(balanced_resume_us(9_500_000, 8_000_000, None, 9_000_000), 8_000_000)  # last GOP of the file
 
 
 class ConfigTests(unittest.TestCase):

@@ -254,7 +254,6 @@ class RealSinglePassMediaTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(stream.watch_task, 12)
             self.assertEqual(stream.status, "Ended")
             self.assertEqual(stream.source_cursor_frame, 100)
-            self.assertFalse(stream.calibration_eligible)
             self.assertEqual(len(calls), 1)
             self.assertEqual(manager.session_store.load()[stream.config.uid]["desired"], "completed")
         finally:

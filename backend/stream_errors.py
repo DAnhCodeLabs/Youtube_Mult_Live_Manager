@@ -10,12 +10,16 @@ PERMANENT_FFMPEG_ERRORS = (
     "server error: 403",
     "unknown encoder",
     "decoder not found",
-    "no such file or directory",
-    "invalid data found when processing input",
     "could not find codec parameters",
     "matches no streams",
     "error initializing output stream",
-    "error opening input file",
+    "error opening input",
+)
+# These texts describe a source, an ingest or a single bad packet alike: they condemn the session only
+# on a line that says the source itself could not be read.
+SOURCE_FAILURE_REASONS = (
+    "no such file or directory",
+    "invalid data found when processing input",
     "permission denied",
 )
 FFMPEG_ERROR_CLASSES = tuple((name, re.compile(pattern)) for name, pattern in (
@@ -43,9 +47,22 @@ class BusinessError(RuntimeError):
         self.code = code
 
 
-def is_permanent_ffmpeg_error(lines: list[str]) -> bool:
-    text = "\n".join(lines).casefold()
-    return any(marker in text for marker in PERMANENT_FFMPEG_ERRORS)
+def is_permanent_ffmpeg_error(lines: list[str], *, media_sent: bool = False, strict_decode: bool = False) -> bool:
+    """Whether retrying is pointless.
+
+    `lines` is the tail of the whole attempt, so it may hold warnings that are hours old and harmless.
+    Once media has been sent, the key, the source and the options were all accepted: only a source that
+    became unreadable is final, anything else is retried and the next attempt judges it from scratch.
+    `strict_decode` is for single pass (`-xerror`), where a decode error is what ended FFmpeg.
+    """
+    for line in lines:
+        text = line.casefold()
+        if not media_sent and any(marker in text for marker in PERMANENT_FFMPEG_ERRORS):
+            return True
+        source_line = "error during demuxing" in text or (strict_decode and "opening output" not in text)
+        if source_line and any(reason in text for reason in SOURCE_FAILURE_REASONS):
+            return True
+    return False
 
 
 def classify_ffmpeg_error(lines: list[str], reason: str) -> str:

@@ -160,6 +160,8 @@ class FfmpegMonitorMixin:
                     # First media accepted by ingest: origin of this attempt's real-time schedule.
                     stream.attempt_media_origin_at = time.monotonic()
                     stream.attempt_media_origin_us = output_us
+                    stream.replay_surplus_us += stream.attempt_replay_us
+                    stream.attempt_replay_us = 0
                     if stream.attempt_transition == "next" and stream.transition_started_monotonic is not None:
                         # Only the silence counts: media already sent by the first progress report is not a gap.
                         await self._extend_deadlines(stream, time.monotonic() - stream.transition_started_monotonic
@@ -198,7 +200,7 @@ class FfmpegMonitorMixin:
                             stream.slow_rate_alerted = True
                             await self._log(
                                 f"{stream.config.name}: tốc độ media chỉ đạt {media_rate:.2f}x realtime; "
-                                "hệ thống vẫn giữ trần dừng. Hãy dùng nguồn H.264/AAC có bitrate phù hợp với upload ổn định của VPS.",
+                                "hệ thống vẫn giữ trần dừng. Hãy dùng nguồn video có bitrate phù hợp với upload ổn định của VPS.",
                                 level="WARN",
                                 category="operations",
                             )

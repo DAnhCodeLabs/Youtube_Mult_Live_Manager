@@ -2,6 +2,29 @@
 
 ## Current version: 1.8.0 — 2026-12-22 (source; not packaged yet)
 
+### 1.8.0 exact lengths, H.265 — 2026-12-24
+
+Operator decisions: lengths must be right without any manual step, so the "Hiệu chỉnh" button, its commands, store and hidden offset are gone; H.265 8-bit is accepted (copy, enhanced RTMP `hvc1`). The operator's sources: 1080p H.264 High 20 Mbps CBR, 4K H.265 Main 5.1 `hvc1` 23/25 Mbps; both 30 fps CFR, closed GOP 60, 2 B-frames, AAC 384 kbps 48 kHz stereo, MP4 faststart; target host is a Server 2012 R2 VPS.
+
+- Defect: single-pass replays added up (8 drops in 50 s: +6.4…+15.9 s) and every failed playlist reconnect stepped back one more keyframe interval. `balanced_resume_us` and a position that only delivered media can move fix both.
+- Clips encoded to that specification (NVENC p7, 50 s of content), loopback ingest, every mode × {no fault, 8 drops, 15 s outage} × {1080p, 4K}: 18/18 within −1.4…+1.7 s; without a fault ≤ 0.24 s. Timed lives lose about 0.18 s per drop (media in flight when the connection dies).
+- Real daemon, FFmpeg pacing removed so full lengths fit a test: a 30-minute source looped to 01:25:00 in H.264 and H.265 (+0.14/+0.03 s), a mixed 60-minute list (+0.11 s), and copies of real 10-minute 1080p videos looped to 25 min, as a 30-minute list and once (≤ 0.21 s).
+- VPS profile: engine, FFmpeg and receivers confined to 2 CPU cores, 3 lives with 8 drops each: 1080p and 4K within 1.3 s. PE scan: FFmpeg, backend runtime and venv declare nothing newer than Server 2012 R2; in the UI runtime only PySide2's own `d3dcompiler_47.dll` and `ucrtbase.dll` are flagged.
+- Tier 1: 301 backend, 49 packaging/devtools, 55 client/Qt, audits and both smokes, nothing skipped.
+
+Not verified: YouTube itself (its displayed length, H.265 acceptance for this account, whether an outage counts in the archive), a real Server 2012 R2 host, a packaged build.
+
+### 1.8.0 recovery faults — 2026-12-24
+
+Each defect was reproduced on the old code first (`test_recovery_faults.py`, plus two real-FFmpeg sessions in `test_live_playlist_speed.py` that end in Error on the old code):
+- A video missing anywhere in a playlist ended the whole live at the next hand-over; now only the next video is checked and a missing one is skipped. FFmpeg's working folder is the current video's, not the first one's.
+- A harmless decode warning left in FFmpeg's log tail turned a later network drop into a permanent error; see the rule in DATA-FLOW.md.
+- One failed state write while a live ended left it "Live" without FFmpeg forever; the verdict is now kept in Finalizing and committed when the file is writable.
+- A single-pass activation that could not write its state was retried every 20 ms; it now waits 5 s.
+- Smoke tooling: `process_tree` trusted parent PIDs, which Windows reuses, so cleanup could terminate an unrelated process. The likely (not proven) cause of one verify run that was silently terminated after its last smoke had finished; children must now be younger than their parent.
+
+Evidence (Windows 11): all `manage.py verify` steps as parallel groups — 302 backend, 49 packaging/devtools, 54 client/Qt, both audits, both smokes, nothing skipped. Real daemon on copies of real 1080p 13-14 Mbps videos, loopback ingest: engine killed at 15 s with the list's other video deleted → 40.50/40 s received; `runtime-state.json` locked by another process while a 20 s live ended → Finalizing, then Ended after release, 20.2 s in one part. Not verified: real YouTube, Server/Windows 10 targets, a packaged build.
+
 ### 1.8.0 first real VPS (Windows PowerShell 4 era, taken for Server 2012 R2) — 2026-12-22
 
 - Failure reported by the operator: run.bat printed only "The system cannot find the path specified." and then could not find `.venv\Scripts\pythonw.exe`. Cause: without the Universal C Runtime the extracted python.exe ends with 0xC0000135; `if errorlevel 1` does not catch negative codes (reproduced), so setup was taken for finished.

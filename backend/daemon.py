@@ -44,7 +44,6 @@ ENGINE_CAPABILITIES = (
     "super-light-output-v3",
     "dual-clock-hard-cap-v2",
     "media-clock-v1",
-    "duration-calibration-v1",
     "engine-settings-v1",
     "ingest-failover-v1",
     "operational-journal-v1",

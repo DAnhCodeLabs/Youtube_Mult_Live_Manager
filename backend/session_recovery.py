@@ -41,7 +41,6 @@ class SessionRecoveryMixin:
             # Checkpoint media microsecond cho phép tiếp tục đúng phần còn thiếu mà không lưu stream
             # key hay process handle.
             "requestedMediaUs": stream.requested_media_us,
-            "compensationUs": stream.compensation_us,
             "targetMediaUs": stream.session_target_media_us,
             "mediaSentUs": stream.session_media_sent_us,
             # Telemetry phục hồi cùng desired state; không chứa URL, video hay khóa luồng.
@@ -55,6 +54,7 @@ class SessionRecoveryMixin:
             "playbackMode": stream.config.playback_mode,
             "sourceSnapshot": stream.once_source.to_record() if stream.once_source else None,
             "sourceCursorFrame": stream.source_cursor_frame,
+            "replaySurplusUs": stream.replay_surplus_us,
             "activationId": stream.activation_id,
             "requestedStartAt": stream.requested_start_at.isoformat() if stream.requested_start_at else None,
         }
@@ -128,7 +128,6 @@ class SessionRecoveryMixin:
             target_media_value = intent.get("targetMediaUs")
             try:
                 stream.requested_media_us = int(intent["requestedMediaUs"]) if intent.get("requestedMediaUs") else None
-                stream.compensation_us = int(intent.get("compensationUs") or 0)
                 stream.session_target_media_us = int(target_media_value) if target_media_value else None
                 stream.session_media_sent_us = max(0, int(intent.get("mediaSentUs") or 0))
                 stream.session_attempts = max(0, int(intent.get("sessionAttempts") or 0))
@@ -137,6 +136,8 @@ class SessionRecoveryMixin:
             except (TypeError, ValueError):
                 self._clear_intent(stream)
                 continue
+            surplus = intent.get("replaySurplusUs")
+            stream.replay_surplus_us = surplus if type(surplus) is int else 0
             stream.last_error_class = str(intent.get("lastErrorClass") or "")[:64]
             if stream.config.playlist:
                 self._restore_playlist_position(stream, intent)
@@ -167,8 +168,7 @@ class SessionRecoveryMixin:
                     self._clear_intent(stream)
                     continue
                 stream.requested_media_us = round(configured_seconds * 1_000_000)
-                stream.compensation_us = self.calibration_store.compensation_us(stream.config.stream_key) if self.calibration_store else 0
-                stream.session_target_media_us = max(1, stream.requested_media_us + stream.compensation_us)
+                stream.session_target_media_us = stream.requested_media_us
                 upgraded_intents = True
             stream.last_checkpoint_media_us = stream.session_media_sent_us
             if not stream.config.run247 and not stream.config.once and planned_end is None:

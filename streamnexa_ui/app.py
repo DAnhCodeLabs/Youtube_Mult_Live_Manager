@@ -16,7 +16,7 @@ from PySide2.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxL
 
 from .bridge import EngineBridge
 from .contract import paginate
-from .dialogs import CalibrationDialog, NetworkSettingsDialog, PlaylistDialog, StreamDialog
+from .dialogs import NetworkSettingsDialog, PlaylistDialog, StreamDialog
 from .runtime import RuntimePaths
 from html import escape
 
@@ -397,9 +397,8 @@ class MainWindow(QMainWindow):
         secondary = QHBoxLayout()
         secondary.setSpacing(8)
         self.edit_button = button("Sửa", self.edit_selected)
-        self.calibrate_button = button("Hiệu chỉnh", self.calibrate_selected)
         self.delete_button = button("Xóa", self.delete_selected)
-        for widget in (self.edit_button, self.calibrate_button, self.delete_button):
+        for widget in (self.edit_button, self.delete_button):
             secondary.addWidget(widget, 1)
         layout.addLayout(secondary)
         return panel
@@ -963,8 +962,8 @@ class MainWindow(QMainWindow):
                 facts.append(("Video", Path(str(item.get("video") or "")).name or "—"))
             if media:
                 bitrate = f" · {(media.get('bitrateKbps') or 0) / 1000:.1f} Mbps".replace(".", ",") if media.get("bitrateKbps") else ""
-                # Always H.264 (copy-only contract): resolution, FPS and bitrate are what differ.
-                facts.append(("Định dạng", f"{media.get('height', '?')}p{round(media.get('frameRate') or 0)}{bitrate}"))
+                codec = " · H.265" if media.get("videoCodec") == "hevc" else ""
+                facts.append(("Định dạng", f"{media.get('height', '?')}p{round(media.get('frameRate') or 0)}{codec}{bitrate}"))
             else:
                 facts.append(("Định dạng", "Kiểm tra khi bắt đầu"))
             if live and item.get("speed") is not None:
@@ -978,8 +977,6 @@ class MainWindow(QMainWindow):
                 facts.append(("Trần an toàn", hard.strftime("%H:%M:%S %d/%m")))
             on_backup = " · server dự phòng" if item.get("ingestServer") == "backup" else ""
             facts.append(("Phục hồi", f"{int(item.get('retryCount') or 0)} lần{on_backup}"))
-            if not playlist_items:
-                facts.append(("Bù hiệu chỉnh", f"{int(item.get('compensationMs') or 0) / 1000:+.3f} s".replace(".", ",")))
         else:
             self.detail_meta.setText("Tác vụ Google Drive · " + row["cells"][1])
             done, total = int(item.get("downloadedBytes") or 0), int(item.get("totalBytes") or 0)
@@ -1036,7 +1033,6 @@ class MainWindow(QMainWindow):
         self.edit_button.setEnabled(self.online and is_stream and status in EDITABLE and not busy)
         self.start_button.setEnabled(self.online and not busy and ((is_stream and status in STARTABLE) or (once_job and not item.get("armed") and status != "error")))
         self.stop_button.setEnabled(self.online and not busy and ((is_stream and status in STOPPABLE) or (once_job and bool(item.get("armed")))))
-        self.calibrate_button.setEnabled(self.online and is_stream and bool(item.get("calibrationEligible")) and not busy)
         self.delete_button.setEnabled(self.online and bool(row) and not busy and (status in EDITABLE if is_stream else status not in {"finalizing", "handoff", "activated"}))
         self.delete_button.setText("Xóa" if is_stream or not row else "Hủy tải")
         # One primary control: Stop while streaming/armed, otherwise Start.
@@ -1160,22 +1156,6 @@ class MainWindow(QMainWindow):
             text = f"Xóa cấu hình “{item.get('name')}”? File video được giữ nguyên."
         if self.confirm("Xác nhận", text):
             self.request(command, params, key=row["key"], success=lambda _result: self.refresh_videos())
-
-    def calibrate_selected(self) -> None:
-        row = self.selected(self.stream_table, self.stream_model)
-        if not row or row["kind"] != "stream" or not row["item"].get("calibrationEligible"):
-            return
-        stream = row["item"]
-
-        def open_dialog(result: dict) -> None:
-            def submit(dialog: CalibrationDialog, value: str) -> None:
-                dialog.save.setEnabled(False)
-                self.request("calibration-record", {"id": stream["id"], "actualDuration": value},
-                             success=lambda _result: dialog.accept() if dialog in self.dialogs else None,
-                             failure=lambda reason: dialog.show_failure(reason) if dialog in self.dialogs else None,
-                             key=f"stream:{stream['id']}")
-            self.track_dialog(CalibrationDialog(self, stream, result, submit))
-        self.request("calibration-status", {"id": stream["id"]}, success=open_dialog)
 
     # ---------------------------------------------------------------- videos
     def refresh_videos(self, *_args) -> None:

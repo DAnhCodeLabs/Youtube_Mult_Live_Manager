@@ -6,6 +6,7 @@ hand-overs, retries and slow-ingest reconnects are measured on what actually arr
 from __future__ import annotations
 
 import asyncio
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -112,6 +113,58 @@ class PlaylistAndSpeedLiveTests(unittest.IsolatedAsyncioTestCase):
     def speed_kinds(self) -> list[str]:
         return [payload.get("kind") for event, payload in self.events if event == "log" and payload.get("category") == "speed"]
 
+    async def test_many_drops_and_an_outage_keep_single_pass_lengths(self) -> None:
+        # On the old code every drop added its replay (and every failed reconnect one more keyframe interval).
+        for label, videos in (("list", ["long12", "c5", "long12"]), ("one", ["long29"])):
+            with self.subTest(label), patch.object(manager_module, "RETRY_DELAYS_SECONDS", (0.4,)):
+                if label == "one":
+                    self.clips["long29"] = self.root / "long29.mp4"
+                    make_clip(self.clips["long29"], 29)
+                stream_id = await self.add(label, [self.clips[name] for name in videos], mode="once")
+                stream, lab = self.manager.streams[stream_id], self.labs[stream_id]
+                await self.manager.start(stream_id)
+                for number, point in enumerate((3.8, 7.9, 10.7, 14.6, 19.8, 23.7)):
+                    await self.wait_for(lambda: stream.session_media_sent_us > point * 1e6 and stream.last_output_us > 1e6,
+                                        40, f"drop {number}")
+                    lab.refuse = number == 2
+                    lab.drop_current = True
+                    if lab.refuse:
+                        await self.wait_for(lambda: stream.retry_streak >= 5, 20, "failed reconnects")
+                        lab.refuse = False
+                await self.wait_for(lambda: stream.status == "Ended", 60, "end")
+                self.assertAlmostEqual(sum(await lab.parts()), 29.0, delta=3.0)
+
+    async def test_video_deleted_during_the_live_is_skipped(self) -> None:
+        gone = self.root / "gone" / "b4.mp4"
+        gone.parent.mkdir()
+        shutil.copy2(self.clips["b4"], gone)
+        stream_id = await self.add("Deleted", [self.clips["a3"], gone, self.clips["c5"]], mode="once")
+        stream = self.manager.streams[stream_id]
+        await self.manager.start(stream_id)
+        await self.wait_for(lambda: stream.session_media_sent_us > 0, 20, "first video on air")
+        gone.unlink()
+        await self.wait_for(lambda: stream.status in {"Ended", "Error"}, 60, "end of the list")
+        self.assertEqual(stream.status, "Ended")
+        parts = await self.labs[stream_id].parts()
+        self.assertEqual(len(parts), 2, parts)
+        for got, expected in zip(parts, (3.0, 5.0)):
+            self.assertAlmostEqual(got, expected, delta=0.35, msg=f"parts={parts}")
+
+    async def test_network_drop_after_an_audio_glitch_is_recovered(self) -> None:
+        damaged = self.root / "glitch.mp4"
+        subprocess.run([str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y", "-i", str(self.clips["a3"]), "-c", "copy",
+                        "-bsf:a", "noise=amount='if(eq(mod(n,90),45),1,0)'", str(damaged)],
+                       check=True, timeout=60, creationflags=NO_WINDOW)
+        stream_id = await self.add("Glitch", [damaged], mode="repeat_forever")
+        stream = self.manager.streams[stream_id]
+        await self.manager.start(stream_id)
+        await self.wait_for(lambda: any("Invalid data found" in line for line in stream.stderr_tail)
+                            and stream.session_media_sent_us > 4_000_000, 30, "a glitch FFmpeg played through")
+        self.labs[stream_id].drop_current = True
+        await self.wait_for(lambda: "recovered" in self.lifecycle(stream_id) or stream.status == "Error", 40, "recovery")
+        self.assertEqual(stream.status, "Live")
+        self.assertNotIn("failed", self.lifecycle(stream_id))
+
     async def test_playlist_single_pass_plays_each_video_once_in_order(self) -> None:
         stream_id = await self.add("Pass", [self.clips["a3"], self.clips["b4"], self.clips["c5"]], mode="once")
         stream = self.manager.streams[stream_id]
@@ -146,7 +199,6 @@ class PlaylistAndSpeedLiveTests(unittest.IsolatedAsyncioTestCase):
         for got, expected in zip(parts, (3.0, 4.0, 3.0, 2.0)):
             self.assertAlmostEqual(got, expected, delta=0.4, msg=f"parts={parts}")
         self.assertFalse(stream.deadline_reached)
-        self.assertFalse(stream.calibration_eligible)  # hand-over gaps must not train the duration calibration
 
     async def test_hand_over_gaps_are_made_up_so_the_timed_live_lasts_its_duration(self) -> None:
         # Slow hand-overs (2.5 s each): the live still carries exactly its 12 s; it just ends later.

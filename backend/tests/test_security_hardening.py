@@ -16,7 +16,6 @@ from unittest.mock import AsyncMock, patch
 
 from backend import daemon as daemon_module
 from backend.atomic_store import write_json_atomic
-from backend.calibration_store import CalibrationStore
 from backend.config_store import ConfigStore
 from backend.daemon import EngineDaemon
 from backend.downloads import ActiveDownload, DriveDownloadManager
@@ -80,8 +79,6 @@ class DataFileAclTests(unittest.TestCase):
             (ConfigStore(self.root / "streams.json"), lambda store: store.save([config])),
             (SessionStore(self.root / "runtime-state.json"), lambda store: store.save({"uid": {"desired": "running"}})),
             (DriveJobStore(self.root / "drive-jobs.json"), lambda store: store.save({"job": {"stream": config.to_api()}})),
-            (CalibrationStore(self.root / "duration-calibration.json", machine_fingerprint="fixture"),
-             lambda store: store.mark_pending("secret-stream-key", requested_ms=1000, applied_compensation_ms=0, session_id="s")),
         )
         for store, save in stores:
             with self.subTest(store=type(store).__name__):

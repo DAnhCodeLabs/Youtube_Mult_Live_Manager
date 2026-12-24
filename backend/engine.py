@@ -9,7 +9,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from .calibration_store import CalibrationStore
 from .config_store import ConfigStore
 from .downloads import DownloadFailure, DriveDownloadManager, delete_video_asset, list_video_assets
 from .drive_fetch import DriveFetchQueue, sweep_partials
@@ -38,7 +37,6 @@ class StreamingEngine:
             log_dir,
             emit,
             SessionStore(config_path.with_name("runtime-state.json")),
-            CalibrationStore(config_path.with_name("duration-calibration.json")),
         )
         self.downloads = DriveDownloadManager(config_path.parent / "videos", emit)
         self.drive_job_store = DriveJobStore(config_path.with_name("drive-jobs.json"))
@@ -518,11 +516,4 @@ class StreamingEngine:
             else:
                 await self.manager.stop(int(params.get("id")))
             return None
-        if command == "calibration-status":
-            return self.manager.calibration_status(int(params.get("id")))
-        if command == "calibration-record":
-            return await self.manager.record_calibration(
-                int(params.get("id")),
-                str(params.get("actualDuration") or ""),
-            )
         raise BusinessError("COMMAND_UNKNOWN", f"Command không được hỗ trợ: {command}")

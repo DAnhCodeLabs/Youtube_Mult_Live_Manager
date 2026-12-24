@@ -12,6 +12,11 @@ from pathlib import Path
 from .media import MediaInfo, MediaProbeError
 
 
+# How much longer than its videos a single pass may get through replays before it starts to balance them.
+REPLAY_LIMIT_US = 2_000_000
+NEXT_KEYFRAME_WINDOW_SECONDS = 12
+
+
 def _us(value) -> int:
     return round(Fraction(str(value)) * 1_000_000)
 
@@ -102,6 +107,34 @@ async def keyframe_at_or_before_us(ffprobe: Path, path: Path, target_us: int) ->
         raise MediaProbeError("PLAYLIST_SEEK_FAILED", "Không xác minh được keyframe để phát tiếp video.") from exc
 
 
+async def next_keyframe_us(ffprobe: Path, path: Path, position_us: int) -> int | None:
+    """Position (from the file start) of the first video keyframe after ``position_us``; None if none is near."""
+    payload = await _probe(ffprobe, path, "-select_streams", "v:0", "-read_intervals",
+                           f"{position_us / 1_000_000:.6f}%+{NEXT_KEYFRAME_WINDOW_SECONDS}",
+                           "-show_entries", "packet=pts_time,flags:format=start_time", timeout=30)
+    try:
+        start_us = _us(payload.get("format", {}).get("start_time", "0"))
+        keyframes = [_us(packet["pts_time"]) - start_us for packet in payload["packets"]
+                     if "K" in packet.get("flags", "") and "pts_time" in packet]
+    except (KeyError, ValueError, TypeError) as exc:
+        raise MediaProbeError("PLAYLIST_SEEK_FAILED", "Không xác minh được keyframe để phát tiếp video.") from exc
+    return min((value for value in keyframes if value > position_us), default=None)
+
+
+def balanced_resume_us(position_us: int, before_us: int, after_us: int | None, surplus_us: int) -> int:
+    """Which keyframe a single pass resumes from, so that its total length stays right.
+
+    Resuming at the keyframe before the position replays a little; after many drops those replays would
+    add up to a live that is far too long. Once the total would exceed REPLAY_LIMIT_US, the keyframe
+    after the position is used when it brings the total closer to the real length.
+    """
+    longer = surplus_us + position_us - before_us
+    if longer <= REPLAY_LIMIT_US or after_us is None:
+        return before_us
+    shorter = surplus_us + position_us - after_us
+    return after_us if abs(shorter) < abs(longer) else before_us
+
+
 async def inspect_source(ffprobe: Path, path: Path, media: MediaInfo) -> SourceSnapshot:
     before = path.stat()
     try:
@@ -141,8 +174,9 @@ async def inspect_source(ffprobe: Path, path: Path, media: MediaInfo) -> SourceS
         raise MediaProbeError("ONCE_TIMELINE_INVALID", "Video một lượt cần timeline CFR và thời lượng video/audio xác định, khớp nhau. Hãy kiểm tra lại nguồn.") from exc
 
 
-async def seek_point(ffprobe: Path, path: Path, source: SourceSnapshot, cursor_frame: int) -> tuple[int, float]:
-    """Resolve the actual preceding keyframe; never skip content to a later GOP."""
+async def seek_point(ffprobe: Path, path: Path, source: SourceSnapshot, cursor_frame: int,
+                     surplus_us: int = 0) -> tuple[int, float]:
+    """Resolve the actual keyframe to resume from: the preceding one, unless past replays must be balanced."""
     if not source.matches(path):
         raise MediaProbeError("ONCE_SOURCE_CHANGED", "Video đã thay đổi sau khi kích hoạt; không thể tiếp tục cursor cũ.")
     cursor = max(0, min(cursor_frame, source.frame_count - 1))
@@ -157,6 +191,14 @@ async def seek_point(ffprobe: Path, path: Path, source: SourceSnapshot, cursor_f
         frame = round(Fraction((pts - source.video_start_us) * source.fps_num, source.fps_den * 1_000_000))
         if "K" not in packet.get("flags", "") or frame < 0 or frame > cursor:
             raise ValueError("No preceding keyframe")
+        position, before = source.position_us(cursor), source.position_us(frame)
+        if surplus_us + position - before > REPLAY_LIMIT_US:
+            offset = source.video_start_us - source.format_start_us
+            after = await next_keyframe_us(ffprobe, path, position + offset)
+            later = None if after is None else round(Fraction((after - offset) * source.fps_num, source.fps_den * 1_000_000))
+            if later is not None and cursor < later < source.frame_count and \
+                    balanced_resume_us(position, before, source.position_us(later), surplus_us) != before:
+                frame, pts = later, after + source.format_start_us
         return frame, max(0, pts - source.format_start_us) / 1_000_000
     except (KeyError, IndexError, ValueError, TypeError, asyncio.TimeoutError) as exc:
         raise MediaProbeError("ONCE_SEEK_FAILED", "Không xác minh được keyframe phục hồi; chưa phát lại nguồn.") from exc

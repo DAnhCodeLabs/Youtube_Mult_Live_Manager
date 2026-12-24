@@ -115,7 +115,31 @@ def wait_process_exit(pid: int, timeout: float = 8) -> bool:
         kernel.CloseHandle(handle)
 
 
+def process_started(pid: int) -> int | None:
+    """Creation time (FILETIME ticks); None when the process is gone or not ours to query."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION only.
+    if not handle:
+        return None
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel.GetProcessTimes(handle, *(ctypes.byref(item) for item in times)):
+            return None
+        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def process_tree(root_pid: int) -> set[int]:
+    """The root and its living descendants.
+
+    Windows keeps a dead parent's PID in its children and reuses that PID: a child older than its
+    "parent" belongs to somebody else, and the smoke cleanup would terminate it.
+    """
     class ProcessEntry(ctypes.Structure):
         _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("pid", wintypes.DWORD),
                     ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
@@ -141,8 +165,16 @@ def process_tree(root_pid: int) -> set[int]:
     finally:
         kernel.CloseHandle(snapshot)
     owned = {root_pid}
+    started: dict[int, int | None] = {}
+
+    def born_after(pid: int, parent: int) -> bool:
+        for item in (pid, parent):
+            if item not in started:
+                started[item] = process_started(item)
+        return started[pid] is not None and started[parent] is not None and started[pid] >= started[parent]
+
     while True:
-        expanded = owned | {pid for pid, parent in edges if parent in owned}
+        expanded = owned | {pid for pid, parent in edges if parent in owned and pid not in owned and born_after(pid, parent)}
         if expanded == owned:
             return owned
         owned = expanded

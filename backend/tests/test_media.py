@@ -48,11 +48,22 @@ class MediaPlanTests(unittest.TestCase):
         self.assertEqual(plan.audio_bitrate_kbps, 128)
         self.assertEqual(plan.audio_sample_rate, 44_100)
 
-    def test_hevc_is_rejected_instead_of_encoded(self) -> None:
-        media = MediaInfo(video("hevc", fps=Fraction(60_000, 1_001)), AAC)
-        with self.assertRaises(MediaProbeError) as raised:
-            create_stream_plan(media)
-        self.assertEqual(raised.exception.code, "VIDEO_CODEC_UNSUPPORTED")
+    def test_other_codecs_are_rejected_instead_of_encoded(self) -> None:
+        for codec in ("vp9", "av1", "mpeg4"):
+            with self.subTest(codec=codec), self.assertRaises(MediaProbeError) as raised:
+                create_stream_plan(MediaInfo(video(codec, fps=Fraction(60_000, 1_001)), AAC))
+            self.assertEqual(raised.exception.code, "VIDEO_CODEC_UNSUPPORTED")
+
+    def test_hevc_is_copied_as_enhanced_rtmp(self) -> None:
+        media = MediaInfo(video("hevc", width=3840, height=2160), AAC)
+        plan = create_stream_plan(media)
+        args = build_ffmpeg_args(media, plan, video_path="4k.mp4", duration=None, output_url="rtmps://example/key")
+        self.assertIn("H.265", plan.label)
+        self.assertEqual(args[args.index("-c:v") + 1], "copy")
+        self.assertEqual(args[args.index("-rtmp_enhanced_codecs") + 1], "hvc1")
+        h264 = MediaInfo(video(), AAC)
+        self.assertNotIn("-rtmp_enhanced_codecs", build_ffmpeg_args(
+            h264, create_stream_plan(h264), video_path="a.mp4", duration=None, output_url="rtmps://example/key"))
 
     def test_120_fps_is_rejected_instead_of_changed(self) -> None:
         with self.assertRaises(MediaProbeError) as raised:
@@ -250,6 +261,7 @@ class MediaPlanTests(unittest.TestCase):
             work = Path(temporary)
             fixtures = [
                 (work / "standard.mp4", "libx264", "yuv420p", True),
+                (work / "hevc-8bit.mp4", "libx265", "yuv420p", True),
                 (work / "hevc-10bit.mp4", "libx265", "yuv420p10le", False),
             ]
             for source, encoder, pixel_format, expected_copy in fixtures:

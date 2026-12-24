@@ -228,10 +228,8 @@ class RuntimeStream:
     prepared_media: Any = None
     prepared_plan: Any = None
     prepared_signature: tuple[int, int] | None = None
-    # Media clock cộng dồn qua từng attempt là nguồn sự thật cho thời lượng; compensation chỉ áp
-    # dụng cho phiên hữu hạn.
+    # Media clock cộng dồn qua từng attempt là nguồn sự thật cho thời lượng; không có số bù ẩn.
     requested_media_us: int | None = None
-    compensation_us: int = 0
     session_target_media_us: int | None = None
     session_media_sent_us: int = 0
     last_checkpoint_media_us: int = 0
@@ -239,10 +237,6 @@ class RuntimeStream:
     attempt_base_media_us: int = 0
     attempt_progress_ended: bool = False
     session_had_recovery: bool = False
-    last_completed_session_id: str = ""
-    last_completed_requested_us: int | None = None
-    last_completed_compensation_us: int = 0
-    calibration_eligible: bool = False
     # Cửa sổ rate chỉ làm telemetry/cảnh báo; deadline tường tuyệt đối mới quyết định kết thúc phiên
     # hữu hạn.
     rate_window_started_at: float | None = None
@@ -277,6 +271,8 @@ class RuntimeStream:
     attempt_source_frame: int = 0
     attempt_video_frames: int = 0
     once_eof_confirmed: bool = False
+    # A completion or permanent failure whose durable record could not be written yet: (kind, details).
+    pending_terminal: tuple[str, dict[str, Any]] | None = None
     activation_id: str = ""
     # Playlist runtime (persisted in the session intent): the pass order, the current position,
     # and how far into the current video the session already is.
@@ -285,6 +281,10 @@ class RuntimeStream:
     playlist_pass: int = 0
     playlist_item_offset_us: int = 0
     attempt_item_start_us: int = 0
+    # Single pass: media sent beyond the videos themselves (replays minus skips). The part of the current
+    # attempt is counted only once it delivers media, so failed connections change nothing.
+    replay_surplus_us: int = 0
+    attempt_replay_us: int = 0
     playlist_media: dict[str, Any] = field(default_factory=dict)
     playlist_skips: int = 0
     # Immediate relaunch without a failure (next playlist item, or a slow-ingest reconnect).
@@ -315,8 +315,6 @@ class RuntimeStream:
         result["retryCount"] = self.retry_count
         result["mediaSentMs"] = self.session_media_sent_us // 1_000
         result["mediaTargetMs"] = self.session_target_media_us // 1_000 if self.session_target_media_us else None
-        result["compensationMs"] = self.compensation_us // 1_000
-        result["calibrationEligible"] = self.calibration_eligible
         result["attempts"] = self.session_attempts
         result["recoveryDowntimeMs"] = self.total_recovery_downtime_ms
         source = self.once_source or self.prepared_once_source
@@ -451,4 +449,4 @@ def validate_config(
     # Mọi request đã được normalize Copy-only; giữ field mode/bitrate chỉ để tương thích dữ liệu và
     # renderer V1.x.
     if config.mode != "Copy":
-        raise ValidationError("MODE_INVALID", "StreamNexa chỉ hỗ trợ Siêu nhẹ: Copy video H.264 và chuẩn hóa audio AAC.")
+        raise ValidationError("MODE_INVALID", "StreamNexa chỉ hỗ trợ Siêu nhẹ: Copy video H.264/H.265 và chuẩn hóa audio AAC.")

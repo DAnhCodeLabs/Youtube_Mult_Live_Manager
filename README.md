@@ -56,7 +56,7 @@ git pull
 
 - **Lưu cấu hình không tự phát.** Live chỉ chạy khi bạn bấm Bắt đầu hoặc Lưu & kích hoạt lịch.
 - **Phát đủ thời lượng.** Mất mạng, mất điện hay mạng chậm thì ứng dụng phát bù phần còn thiếu, thường chỉ lệch vài giây. Gián đoạn vượt quỹ phục hồi (mặc định 30 phút) thì live dừng và báo lại.
-- **Phát tiếp đúng chỗ.** Sau khi gián đoạn, live nối lại ở vị trí đang dở, có thể lặp lại vài giây.
+- **Phát tiếp đúng chỗ.** Sau khi gián đoạn, live nối lại ở vị trí đang dở, có thể lặp lại vài giây. Nếu rớt nhiều lần, ứng dụng tự cân phần lặp để tổng thời lượng vẫn đúng.
 
 ### Danh sách phát và Google Drive
 
@@ -79,7 +79,7 @@ git pull
 
 | Mục | Yêu cầu |
 |---|---|
-| Hình ảnh | H.264 8-bit (`yuv420p`), quét liên tục (progressive) |
+| Hình ảnh | H.264 hoặc H.265 (HEVC), 8-bit (`yuv420p`), quét liên tục (progressive) |
 | Tốc độ khung hình | Cố định (CFR), tối đa 60 fps |
 | Độ phân giải | Tối đa 8K |
 | Âm thanh | Bắt buộc có, dạng AAC |

@@ -16,7 +16,7 @@ from PySide2.QtWidgets import (QAbstractItemView, QCheckBox, QDateTimeEdit, QDia
 from .contract import build_stream_input, split_duration
 from .widgets import ChoiceCards, ElidedLabel, Pill, RowDelegate, RowsModel, ScheduleToggle, Segmented, ask, button, label
 
-__all__ = ["StreamDialog", "CalibrationDialog", "button"]
+__all__ = ["StreamDialog", "button"]
 
 DURATION_INPUT = re.compile(r"^\s*(\d{1,4}:[0-5]\d:[0-5]\d)(?:\.(\d{1,3}))?\s*$")
 
@@ -96,7 +96,7 @@ class StreamDialog(QDialog):
         picker.setSpacing(8)
         self.local = QLineEdit(str(source.get("video") or ""))
         self.local.setCursorPosition(0)
-        self.local.setPlaceholderText("Chọn video H.264 tương thích")
+        self.local.setPlaceholderText("Chọn video H.264 hoặc H.265")
         self.drive = QLineEdit()
         self.drive.setPlaceholderText("https://drive.google.com/file/d/…/view")
         self.choose = button("Chọn file…", self.choose_file)
@@ -331,7 +331,7 @@ class StreamDialog(QDialog):
         media = result.get("media") or {}
         chips = []
         if media:
-            codec = str(media.get("videoCodec") or "").upper().replace("H264", "H.264")
+            codec = str(media.get("videoCodec") or "").upper().replace("H264", "H.264").replace("HEVC", "H.265")
             chips = [codec, f"{media.get('width')}×{media.get('height')}", f"{round(media.get('frameRate') or 0)} fps",
                      str(media.get("pixelFormat") or ""), f"{str(media.get('audioCodec') or '').upper()} {int(media.get('sampleRate') or 0) // 1000} kHz"]
         bitrate = f" · {(media.get('bitrateKbps') or 0) / 1000:.1f} Mbps".replace(".", ",") if media.get("bitrateKbps") else ""
@@ -445,48 +445,6 @@ class StreamDialog(QDialog):
             super().closeEvent(event)
 
 
-class CalibrationDialog(QDialog):
-    def __init__(self, parent: QWidget, stream: dict, status: dict, submit: Callable) -> None:
-        super().__init__(parent)
-        self.setAttribute(Qt.WA_DeleteOnClose)
-        self.setWindowModality(Qt.WindowModal)
-        self.setObjectName("streamDialog")
-        self.setWindowTitle("Hiệu chỉnh thời lượng")
-        self.setFixedWidth(460)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 20)
-        layout.setSpacing(12)
-        layout.addWidget(label("Hiệu chỉnh thời lượng", "pageTitle"))
-        layout.addWidget(label(str(stream.get("name") or ""), "cardTitle"))
-        facts = QGridLayout()
-        facts.setVerticalSpacing(6)
-        for row, (name, value) in enumerate((("Bù hiện tại", f"{int(status.get('compensationMs') or 0):+d} ms"),
-                                             ("Số mẫu đã học", str(status.get("sampleCount", 0))),
-                                             ("Độ tin cậy", {"stable": "Ổn định", "learning": "Đang học"}.get(status.get("confidence"), "Chưa có")))):
-            facts.addWidget(label(name, "muted"), row, 0)
-            value_label = label(value)
-            value_label.setAlignment(Qt.AlignRight)
-            facts.addWidget(value_label, row, 1)
-        layout.addLayout(facts)
-        self.actual = QLineEdit(str(stream.get("duration") or "01:00:00.000"))
-        layout.addWidget(_field("Thời lượng thực tế YouTube ghi nhận (HH:MM:SS.mmm)", self.actual))
-        layout.addWidget(label("Mở video đã lưu trên YouTube Studio, lấy đúng thời lượng hiển thị.", "muted", wrap=True))
-        self.error = label("", "error", wrap=True)
-        self.error.hide()
-        layout.addWidget(self.error)
-        actions = QHBoxLayout()
-        actions.addStretch(1)
-        actions.addWidget(button("Hủy", self.reject))
-        self.save = button("Lưu hiệu chỉnh", lambda: submit(self, self.actual.text().strip()), "primary")
-        actions.addWidget(self.save)
-        layout.addLayout(actions)
-
-    def show_failure(self, reason: object) -> None:
-        self.save.setEnabled(True)
-        self.error.setText(str(reason))
-        self.error.show()
-
-
 VIDEO_PATTERNS = ["*.mp4", "*.mov", "*.m4v", "*.mkv", "*.ts"]
 
 
@@ -511,7 +469,7 @@ class VideoPicker(QDialog):
         outer.setSpacing(12)
         head = QHBoxLayout()
         head.addWidget(label("Chọn video", "cardTitle"), 1)
-        head.addWidget(label("H.264 + AAC · " + " ".join(pattern[1:] for pattern in VIDEO_PATTERNS), "muted"))
+        head.addWidget(label("H.264/H.265 + AAC · " + " ".join(pattern[1:] for pattern in VIDEO_PATTERNS), "muted"))
         outer.addLayout(head)
 
         bar = QHBoxLayout()
@@ -717,7 +675,7 @@ class PlaylistDialog(QDialog):
         titles.setSpacing(4)
         titles.addWidget(label("Danh sách phát", "pageTitle"))
         titles.addWidget(label("Các video phát nối nhau trên cùng một khóa luồng. Mỗi video được kiểm tra ngay khi thêm "
-                               "(H.264 + AAC, phát copy không mã hóa lại).", "muted", wrap=True))
+                               "(H.264 hoặc H.265, âm thanh AAC, phát copy không mã hóa lại).", "muted", wrap=True))
         head.addLayout(titles, 1)
         close = button("×", self.reject, name="iconButton")
         close.setToolTip("Đóng")
@@ -1036,7 +994,7 @@ class PlaylistDialog(QDialog):
                 entry["tone"][3] = "live"
                 entry["tone"][2] = ""
                 label_text = details.get("label") if row["kind"] == "local" else self.describe(details.get("media") or {})
-                entry["sub"][3] = label_text or "H.264 + AAC"
+                entry["sub"][3] = label_text or "H.264/H.265 + AAC"
             elif state == "error":
                 failed += 1
                 cells[3] = "✕ " + error_title(str(details.get("code") or ""))
@@ -1138,7 +1096,7 @@ class PlaylistDialog(QDialog):
     @staticmethod
     def describe(media: dict) -> str:
         if not media:
-            return "H.264 + AAC"
+            return "H.264/H.265 + AAC"
         return f"{media.get('height', '?')}p{round(media.get('frameRate') or 0)} · {(media.get('bitrateKbps') or 0) / 1000:.1f} Mbps".replace(".", ",")
 
     # ------------------------------------------------------------ close

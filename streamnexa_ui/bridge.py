@@ -14,7 +14,7 @@ from .client import EngineClient, EngineClientError
 # One explicit capability surface; no UI command can request daemon shutdown.
 UI_COMMANDS = {
     "inspect-video",
-    "list", "add", "update", "delete", "start", "stop", "calibration-status", "calibration-record",
+    "list", "add", "update", "delete", "start", "stop",
     "list-videos", "delete-video", "list-drive-jobs", "queue-drive-stream", "cancel-drive-job", "dismiss-drive-job",
     "drive-fetch-add", "drive-fetch-cancel", "drive-fetch-list",
     "telegram-status", "telegram-verify", "telegram-discover-chats", "telegram-save", "telegram-test",

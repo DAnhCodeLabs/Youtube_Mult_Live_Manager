@@ -16,7 +16,6 @@ from typing import Any, Awaitable, Callable
 from weakref import WeakValueDictionary
 
 from . import playlist
-from .calibration_store import CalibrationError, CalibrationStore
 from .config_store import ConfigStore
 from .engine_settings import EngineSettingsStore
 from .media import MediaProbeError, build_ffmpeg_args, create_stream_plan, media_advisories, probe_media
@@ -26,7 +25,7 @@ from .resource_monitor import ResourceMonitorMixin
 from .session_recovery import SessionRecoveryMixin
 from .session_store import SessionStore
 from .speed_guard import SpeedGuardMixin
-from .single_pass import inspect_source, keyframe_at_or_before_us, seek_point
+from .single_pass import REPLAY_LIMIT_US, balanced_resume_us, inspect_source, keyframe_at_or_before_us, next_keyframe_us, seek_point
 from .stream_errors import BusinessError, classify_ffmpeg_error, is_permanent_ffmpeg_error
 from .stream_events import StreamEventsMixin
 from .stream_monitor import FfmpegMonitorMixin
@@ -71,6 +70,8 @@ TRANSIENT_PROBE_CODES = {"MEDIA_PROBE_TIMEOUT", "FFPROBE_START_FAILED"}
 TRANSITION_MESSAGES = {"next": "chuyển sang video kế tiếp", "slow": "nối lại vì tốc độ phát thấp"}
 HARD_STOP_RESERVE_SECONDS = 5.0
 JOB_EXIT_GRACE_SECONDS = 1.0
+# Pause before a due activation that failed without scheduling its own retry is tried again.
+ACTIVATION_RETRY_SECONDS = 5.0
 
 
 def serialized_stream(operation):
@@ -94,14 +95,12 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         log_dir: Path,
         emit: EmitCallback,
         session_store: SessionStore | None = None,
-        calibration_store: CalibrationStore | None = None,
     ) -> None:
         self.store = store
         self.ffmpeg_path = ffmpeg_path
         self.log_dir = log_dir
         self.emit = emit
         self.session_store = session_store
-        self.calibration_store = calibration_store
         self.session_intents = session_store.load() if session_store else {}
         self.streams: dict[int, RuntimeStream] = {}
         self.next_id = 1
@@ -180,61 +179,7 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         return stream
 
     def snapshot(self) -> list[dict[str, Any]]:
-        result: list[dict[str, Any]] = []
-        for stream in self.streams.values():
-            item = stream.to_api()
-            if self.calibration_store:
-                calibration = self.calibration_store.summary(stream.config.stream_key)
-                item["calibration"] = calibration
-                item["calibrationEligible"] = bool(calibration.get("eligible"))
-            if stream.config.once:
-                item["calibrationEligible"] = False
-            result.append(item)
-        return result
-
-    def calibration_status(self, stream_id: int) -> dict[str, Any]:
-        stream = self._get(stream_id)
-        summary = self.calibration_store.summary(stream.config.stream_key) if self.calibration_store else {
-            "profileId": "",
-            "compensationMs": 0,
-            "sampleCount": 0,
-            "dispersionMs": 0,
-            "confidence": "none",
-            "updatedAt": "",
-        }
-        requested_ms = summary.get("requestedDurationMs")
-        return {
-            **summary,
-            "requestedDuration": self._duration_text(int(requested_ms) / 1_000) if requested_ms else None,
-        }
-
-    async def record_calibration(self, stream_id: int, actual_duration: str) -> dict[str, Any]:
-        stream = self._get(stream_id)
-        if stream.config.once:
-            raise BusinessError("CALIBRATION_NOT_APPLICABLE", "Phát một lượt kết thúc theo EOF, không áp dụng bù thời lượng.")
-        if not self.calibration_store:
-            raise BusinessError("CALIBRATION_UNAVAILABLE", "Kho hiệu chỉnh thời lượng chưa sẵn sàng.")
-        actual_seconds = duration_seconds(actual_duration)
-        if actual_seconds is None:
-            raise BusinessError(
-                "CALIBRATION_DURATION_INVALID",
-                "Thời lượng YouTube phải theo HH:MM:SS hoặc HH:MM:SS.mmm và lớn hơn 0.",
-            )
-        try:
-            summary = self.calibration_store.record_pending(
-                stream.config.stream_key,
-                actual_ms=round(actual_seconds * 1_000),
-            )
-        except CalibrationError as exc:
-            raise BusinessError(exc.code, str(exc)) from exc
-        stream.calibration_eligible = False
-        await self._emit_state()
-        await self._log(
-            f"{stream.config.name}: đã hiệu chỉnh profile thời lượng; bù hiện tại "
-            f"{summary['compensationMs'] / 1_000:+.3f} giây từ {summary['sampleCount']} mẫu.",
-            category="technical",
-        )
-        return {**summary, "eligible": False}
+        return [stream.to_api() for stream in self.streams.values()]
 
     def _get(self, stream_id: int) -> RuntimeStream:
         stream = self.streams.get(stream_id)
@@ -445,6 +390,8 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         stream.playlist_pass = 0
         stream.playlist_item_offset_us = 0
         stream.attempt_item_start_us = 0
+        stream.replay_surplus_us = 0
+        stream.attempt_replay_us = 0
         stream.playlist_skips = 0
         stream.transition_pending = ""
         stream.transition_started_monotonic = None
@@ -461,7 +408,6 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         stream.resource_guard_triggered = False
         stream.stderr_tail.clear()
         stream.requested_media_us = None
-        stream.compensation_us = 0
         stream.session_target_media_us = None
         stream.session_media_sent_us = 0
         stream.last_checkpoint_media_us = 0
@@ -469,7 +415,6 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         stream.attempt_base_media_us = 0
         stream.attempt_progress_ended = False
         stream.session_had_recovery = False
-        stream.calibration_eligible = False
         stream.rate_window_started_at = None
         stream.rate_window_started_media_us = 0
         stream.slow_rate_samples = 0
@@ -499,6 +444,7 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         stream.attempt_source_frame = 0
         stream.attempt_video_frames = 0
         stream.once_eof_confirmed = False
+        stream.pending_terminal = None
         stream.activation_id = ""
         stream.requested_start_at = None
         # Giữ cache theo size+mtime; _prepare tự vô hiệu hóa nếu người dùng thay file trước thời
@@ -520,7 +466,6 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
                 raise BusinessError("ONCE_SOURCE_NOT_READY", "Chưa xác minh được nguồn video một lượt.")
             stream.requested_media_us = stream.once_source.duration_us
             stream.session_target_media_us = stream.once_source.duration_us
-            stream.compensation_us = 0
             return
         if stream.config.run247 or stream.session_target_media_us is not None:
             return
@@ -530,15 +475,13 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
             if total <= 0:
                 raise BusinessError("PLAYLIST_NOT_READY", "Chưa xác minh được thời lượng các video trong danh sách.")
             stream.requested_media_us = total
-            stream.compensation_us = 0
             stream.session_target_media_us = total
             return
         configured_seconds = duration_seconds(stream.config.duration)
         if configured_seconds is None:
             raise BusinessError("DURATION_INVALID", "Thời lượng livestream không hợp lệ.")
         stream.requested_media_us = round(configured_seconds * 1_000_000)
-        stream.compensation_us = self.calibration_store.compensation_us(stream.config.stream_key) if self.calibration_store else 0
-        stream.session_target_media_us = max(1, stream.requested_media_us + stream.compensation_us)
+        stream.session_target_media_us = stream.requested_media_us
 
     @staticmethod
     def _media_signature(path: Path) -> tuple[int, int]:
@@ -714,7 +657,8 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         if stream.process and stream.process.returncode is None:
             raise BusinessError("STREAM_PROCESS_EXISTS", "Livestream đã có tiến trình FFmpeg đang chạy.")
         try:
-            validate_config(stream.config, check_schedule_time=False)
+            # A playlist only needs its next video: missing ones are skipped in _prepare_for_launch.
+            validate_config(stream.config, check_schedule_time=False, require_video=not stream.config.is_playlist)
             if not self.ffmpeg_path.is_file():
                 raise ValidationError("FFMPEG_NOT_FOUND", "Không tìm thấy ffmpeg.exe.")
         except ValidationError as exc:
@@ -784,11 +728,13 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
             try:
                 stream.attempt_source_frame, seek_seconds = await seek_point(
                     self.ffmpeg_path.with_name("ffprobe.exe" if self.ffmpeg_path.suffix.lower() == ".exe" else "ffprobe"),
-                    Path(config.video), stream.once_source, stream.source_cursor_frame)
+                    Path(config.video), stream.once_source, stream.source_cursor_frame, stream.replay_surplus_us)
             except MediaProbeError as exc:
                 await self._schedule_retry(stream, str(exc), permanent=exc.code not in TRANSIENT_PROBE_CODES, error_class=exc.code)
                 raise BusinessError(exc.code, str(exc)) from exc
             stream.attempt_video_frames = 0
+            stream.attempt_replay_us = (stream.once_source.position_us(stream.source_cursor_frame)
+                                        - stream.once_source.position_us(stream.attempt_source_frame))
             stream.planned_end_at = datetime.now() + timedelta(microseconds=stream.once_source.duration_us - stream.once_source.position_us(stream.attempt_source_frame))
             if stream.hard_end_at is None:
                 stream.hard_end_at = datetime.now() + timedelta(microseconds=stream.once_source.duration_us,
@@ -819,8 +765,10 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         if config.is_playlist:
             video_path = self._playlist_current_path(stream)
             start_us = await self._playlist_resume_us(stream, Path(video_path))
+            # The recorded position itself stays: if this attempt never connects, the next one must resume
+            # from the same place instead of stepping back another keyframe each time.
             stream.attempt_item_start_us = start_us
-            stream.playlist_item_offset_us = start_us
+            stream.attempt_replay_us = stream.playlist_item_offset_us - start_us
             # Seek 1 ms past the keyframe so float rounding can never land on the GOP before it.
             once_options = {"loop": False, "seek_seconds": start_us / 1_000_000 + (0.001 if start_us else 0.0)}
         args = build_ffmpeg_args(
@@ -872,7 +820,7 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
             spawn_task = asyncio.create_task(asyncio.create_subprocess_exec(
                 str(self.ffmpeg_path),
                 *args,
-                cwd=str(Path(config.video).parent),
+                cwd=str(Path(video_path).parent),
                 # PIPE dành riêng cho lệnh `q` dừng mềm; renderer không bao giờ truy cập trực tiếp
                 # pipe này.
                 stdin=asyncio.subprocess.PIPE,
@@ -994,9 +942,7 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
             await self._log(
                 f"{config.name}: kết thúc dự kiến {self._clock_text(stream.planned_end_at)}; "
                 f"trần an toàn {self._clock_text(stream.hard_end_at)}; "
-                f"media tham chiếu {stream.session_target_media_us / 1_000_000:.3f}s "
-                f"(yêu cầu {(stream.requested_media_us or 0) / 1_000_000:.3f}s, "
-                f"bù {stream.compensation_us / 1_000_000:+.3f}s).",
+                f"thời lượng cần phát {stream.session_target_media_us / 1_000_000:.3f}s.",
                 category="technical",
             )
         stream.recovering = False
@@ -1127,10 +1073,12 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
                 return
         if permanent:
             stream.last_error_class = error_class or self._classify_ffmpeg_error(stream.stderr_tail, reason)
+            stream.pending_terminal = ("failed", {"reason": reason, "error_class": stream.last_error_class})
             if stream.config.once and stream.once_source:
                 self._persist_intent(stream, "failed", planned_end=stream.planned_end_at)
             else:
                 self._clear_intent(stream)
+            stream.pending_terminal = None
             stream.status = "Error"
             stream.retry_at = None
             stream.retry_at_monotonic = None
@@ -1192,9 +1140,12 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
                 return
             if not stream.once_eof_confirmed:
                 raise BusinessError("ONCE_EOF_UNCONFIRMED", "Chưa xác nhận EOF, không thể báo hoàn thành.")
+        stream.pending_terminal = ("completed", {"reason": reason, "degraded": degraded})
+        if stream.config.once:
             self._persist_intent(stream, "completed", planned_end=stream.planned_end_at)
         else:
             self._clear_intent(stream)
+        stream.pending_terminal = None
         if stream.deadline_task:
             current = asyncio.current_task()
             if stream.deadline_task is not current:
@@ -1207,35 +1158,6 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         stream.hard_end_monotonic = None
         hard_deadline_reached = stream.deadline_reached or degraded
         stream.deadline_reached = hard_deadline_reached
-        stream.last_completed_session_id = stream.session_id
-        stream.last_completed_requested_us = stream.requested_media_us
-        stream.last_completed_compensation_us = stream.compensation_us
-        stream.calibration_eligible = bool(
-            stream.requested_media_us
-            and not stream.config.once
-            # Hand-over gaps between playlist videos would teach the calibration a false offset.
-            and not stream.config.is_playlist
-            and not stream.slow_reconnects
-            and not stream.session_had_recovery
-            and not stream.resource_guard_triggered
-            and not hard_deadline_reached
-            and stream.session_media_sent_us >= (stream.session_target_media_us or 0)
-        )
-        if stream.calibration_eligible and self.calibration_store:
-            try:
-                self.calibration_store.mark_pending(
-                    stream.config.stream_key,
-                    requested_ms=(stream.requested_media_us or 0) // 1_000,
-                    applied_compensation_ms=stream.compensation_us // 1_000,
-                    session_id=stream.session_id,
-                )
-            except OSError as exc:
-                stream.calibration_eligible = False
-                await self._log(
-                    f"{stream.config.name}: không thể lưu phiên chờ hiệu chỉnh: {exc}",
-                    level="WARN",
-                    category="technical",
-                )
         await self._emit_state()
         await self._log(
             f"{stream.config.name}: phiên đã kết thúc "
@@ -1263,6 +1185,20 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
     async def _finish_process(self, stream: RuntimeStream, process: asyncio.subprocess.Process, exit_code: int) -> None:
         if stream.process is not process:
             return
+        try:
+            await self._judge_exit(stream, exit_code)
+        except OSError as exc:
+            # The state file could not be written (full disk, a scanner holding it). FFmpeg is gone, so a
+            # stream left "Live" would never end; its verdict is kept and committed by the scheduler.
+            # A retry has already been scheduled in memory and needs nothing more.
+            stream.slow_reconnect_requested = False
+            if stream.status == "Live" and stream.pending_terminal is not None:
+                stream.status = "Finalizing"
+            await self._log(f"{stream.config.name}: chưa ghi được trạng thái phiên: {exc}; hệ thống sẽ tự ghi lại.",
+                            level="ERROR", category="operations")
+            await self._emit_state()
+
+    async def _judge_exit(self, stream: RuntimeStream, exit_code: int) -> None:
         stream.last_exit_code = exit_code
         stream.process = None
         stream.log_task = None
@@ -1307,7 +1243,7 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         elif self._playlist_item_done(stream, exit_code):
             await self._next_playlist_item(stream)
         else:
-            permanent = self._is_permanent_ffmpeg_error(error_tail)
+            permanent = self._is_permanent_ffmpeg_error(error_tail, media_sent=stream.last_output_us > 0)
             if stream.resource_guard_triggered:
                 reason = "resource guard phát hiện RAM FFmpeg vượt ngưỡng an toàn"
             elif stream.watchdog_triggered:
@@ -1361,14 +1297,25 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         await self._begin_transition(stream, "next")
 
     async def _playlist_resume_us(self, stream: RuntimeStream, path: Path) -> int:
-        """Where to (re)start the current video: its real keyframe just before the recorded position."""
+        """Where to (re)start the current video: its real keyframe just before the recorded position.
+
+        A single pass must last as long as its videos, so once replays have added up it may take the
+        keyframe just after instead (`balanced_resume_us`). Timed lives end on media sent: always before.
+        """
         offset = stream.playlist_item_offset_us
         target = playlist.resume_point_us(offset)
         if target <= 0:
             return 0
         ffprobe = self.ffmpeg_path.with_name("ffprobe.exe" if self.ffmpeg_path.suffix.lower() == ".exe" else "ffprobe")
         try:
-            return await keyframe_at_or_before_us(ffprobe, path, target)
+            before = await keyframe_at_or_before_us(ffprobe, path, target)
+            if not stream.config.playlist_once or stream.replay_surplus_us + offset - before <= REPLAY_LIMIT_US:
+                return before
+            try:
+                after = await next_keyframe_us(ffprobe, path, offset)
+            except MediaProbeError:
+                return before
+            return balanced_resume_us(offset, before, after, stream.replay_surplus_us)
         except MediaProbeError:
             # Unknown GOP: keep the wide margin (replay a few seconds) rather than risk a skip.
             return playlist.resume_point_us(offset, playlist.FALLBACK_REWIND_US)
@@ -1437,15 +1384,23 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
                 await self._log(f"{stream.config.name}: video đã hết; đang chờ ghi xác nhận hoàn thành, không phát lại nguồn.",
                                 level="ERROR", category="operations")
             return
-        permanent = expired or exit_code == 0 or self._is_permanent_ffmpeg_error(error_tail)
+        permanent = expired or exit_code == 0 or self._is_permanent_ffmpeg_error(
+            error_tail, media_sent=stream.last_output_us > 0, strict_decode=True)
         reason = "Video kết thúc sớm hoặc lỗi đọc nguồn." if exit_code == 0 else f"FFmpeg exit code {exit_code}"
         await self._schedule_retry(stream, reason, permanent=permanent,
                                    error_class="ONCE_RECOVERY_EXHAUSTED" if expired else "ONCE_PREMATURE_EOF" if exit_code == 0 else None)
 
     @serialized_stream
     async def _finalize_once(self, stream: RuntimeStream) -> None:
-        if stream.status == "Finalizing" and stream.once_eof_confirmed:
-            await self._complete_stream(stream, reason="Đã ghi xác nhận phát hết video.")
+        """Commit the verdict of a session whose state file could not be written when it ended."""
+        if stream.status != "Finalizing":
+            return
+        kind, details = stream.pending_terminal or ("completed", {"reason": "Đã ghi xác nhận phát hết video."})
+        if kind == "failed":
+            await self._schedule_retry(stream, details["reason"], permanent=True, error_class=details["error_class"])
+            await self._emit_state()
+        else:
+            await self._complete_stream(stream, **details)
 
     async def stop(self, stream_id: int) -> None:
         activation = self.activation_tasks.get(stream_id)
@@ -1479,6 +1434,7 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         stream.retry_count = 0
         stream.retry_streak = 0
         stream.transition_pending = ""
+        stream.pending_terminal = None
         stream.slow_reconnect_requested = False
         if stream.status == "Waiting":
             stream.status = "Stopped"
@@ -1576,7 +1532,7 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         if self.activation_tasks.get(stream_id) is task:
             self.activation_tasks.pop(stream_id, None)
         if not task.cancelled() and task.exception() is not None and stream_id in self.streams:
-            self.activation_not_before[stream_id] = time.monotonic() + 5.0
+            self.activation_not_before[stream_id] = time.monotonic() + ACTIVATION_RETRY_SECONDS
             logging.getLogger("streaming-engine").error("Activation failed stream=%s type=%s", stream_id, type(task.exception()).__name__)
 
     @serialized_stream
@@ -1587,6 +1543,7 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
             return
         if transition and (not stream.transition_pending or stream.process is not None):
             return
+        retry_at = stream.retry_at_monotonic
         try:
             await self._log(f"{stream.config.name}: {message}.", category="technical" if transition else "operations")
             await self._launch(stream, enforce_admission=not transition and message != "đang thử lại")
@@ -1596,6 +1553,9 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
                 # A hand-over that could not launch must not leave a "Live" stream without FFmpeg.
                 await self._schedule_retry(stream, str(exc))
                 await self._emit_state()
+            elif stream.status == expected and stream.retry_at_monotonic == retry_at:
+                # Still due and nothing rescheduled it: without a pause the 20 ms tick would spin on it.
+                self.activation_not_before[stream.id] = time.monotonic() + ACTIVATION_RETRY_SECONDS
             await self._log(f"{stream.config.name}: {exc}", level="ERROR")
         except Exception as exc:
             await self._retry_abandoned_launch(stream, exc)

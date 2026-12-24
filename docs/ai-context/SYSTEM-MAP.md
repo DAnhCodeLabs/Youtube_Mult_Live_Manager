@@ -44,7 +44,7 @@ The packaged resource layout remains `resources/engine`, `resources/supervisor`,
 
 ## Trust and compatibility boundaries
 
-- Qt is a native process with the user's OS permissions; there is no renderer/preload/Node/browser boundary. `UI_COMMANDS` in the bridge exposes exactly the 22 business commands and excludes daemon shutdown.
+- Qt is a native process with the user's OS permissions; there is no renderer/preload/Node/browser boundary. `UI_COMMANDS` in the bridge exposes exactly the 25 business commands and excludes daemon shutdown.
 - Both clients and daemon use protocol 4, token authentication and loopback only. Qt never imports backend business modules. Stream keys may enter masked edit fields, but are not put into table cells, request logs or persistent UI logs. Telegram token stays masked and clears after successful save/close.
 - Backend remains authoritative for validation, active-state restrictions, deletion safety, media admission and secrets. Config/Drive files and backups are sensitive; maps never read their live contents.
 - Since 1.5.2 sensitive data files (and their `.bak`) carry a protected DACL (SYSTEM, Administrators, engine account, data-root owner); `engine.token` adds interactive read only when the engine runs as SYSTEM. The packaged SYSTEM supervisor replaces the legacy Users-write data-root ACL (root list-only, `videos/` modify, `logs/` read for interactive users). Client projections never contain a saved stream key; unauthenticated sockets are bounded (10 s hello, 16 pending).
@@ -53,7 +53,7 @@ The packaged resource layout remains `resources/engine`, `resources/supervisor`,
 
 ## Protected invariants
 
-Saving never starts/arms a stream; explicit Start or Save & activate activates it. Closing UI never stops engine/FFmpeg. H.264 video stays copy-only with existing AAC normalization, no source mutation/transcoding. Timed loops use cumulative media completion; interruptions are made up within the live's recovery budget (default 30 minutes), which is their only hard cap. Once uses source-frame cursors and verified clean EOF, with a separate cap of source duration plus configured recovery allowance from actual first launch (default 30 minutes; 1 minute–24 hours). Persist intent before spawn and a terminal marker before reporting once completion; atomic JSON/backups and stable UIDs remain. Automatic storage maintenance never deletes completed user videos.
+Saving never starts/arms a stream; explicit Start or Save & activate activates it. Closing UI never stops engine/FFmpeg. H.264/H.265 video stays copy-only with existing AAC normalization, no source mutation/transcoding. Timed loops use cumulative media completion; interruptions are made up within the live's recovery budget (default 30 minutes), which is their only hard cap. Once uses source-frame cursors and verified clean EOF, with a separate cap of source duration plus configured recovery allowance from actual first launch (default 30 minutes; 1 minute–24 hours). Persist intent before spawn and a terminal marker before reporting once completion; atomic JSON/backups and stable UIDs remain. Automatic storage maintenance never deletes completed user videos.
 
 Once recovery may replay the checkpoint/GOP seam; it never intentionally seeks forward past the cursor. EOF refers to the encoder output, not confirmation of YouTube broadcast lifecycle. The new client requires single-pass-playback-v1; an already-running older engine needs an operator maintenance restart/upgrade. Never stop active production services as part of feature validation.
 
