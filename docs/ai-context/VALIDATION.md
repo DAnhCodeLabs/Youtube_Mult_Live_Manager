@@ -2,6 +2,22 @@
 
 ## Current version: 1.8.0 — 2026-12-22 (source; not packaged yet)
 
+### 1.8.0 machine window — 2026-12-24
+
+Evidence (Windows 11): all `manage.py verify` steps as parallel groups — 305 backend, 49 packaging/devtools, 66 client/Qt (11 new), audits, and both smokes; the smokes open the window with the app through Qt and `run.bat`, check a written log record and reopen it from the sidebar. Rendered on a 1920x1032 work area beside the app without overlap. One reading took about 80 ms of CPU before the thread walk was trimmed (every 2 s). Not verified: Server 2012 R2 (only documented calls that exist there are used), a packaged build.
+
+### 1.8.0 slow connections on the real VPS — 2026-12-24
+
+Operator logs of four real lives (Server 2012 R2 on QEMU, 4 vCPU, 8 GB; YouTube): no drops. While a 20.5 Mbps video played, each of three lives was held at 18-19 Mbps for the whole 10 minutes (0.89x, 0.89x, 0.94x); videos up to 16.1 Mbps ran at 1.00x. YouTube's lengths equal the connected wall time: 1:01:16, 1:01:17 (entered 1:00:00) and 50:36 (a 50:00 list); an undisturbed 10:00 single pass shows 9:59.
+- It was not the shared uplink: four lives at 57 Mbps ran cleanly, the two others did not speed up when the third moved to a lighter video, and the host uploads 416-456 Mbps to Cloudflare. A 64 KB send buffer over the measured 23 ms round trip gives about 19 Mbps after RTMPS overhead. That cause fits but is **not proven** until the same video runs at 1.00x there.
+- FFmpeg writes RTMP in chunk-sized pieces (64-byte average TLS records against its own listener). Coalescing patches (Justin.tv 2012) need a private FFmpeg build and were not merged; `send_buffer_size` is FFmpeg's own option. Checked over RTMPS: with 4 MB, FFmpeg hands over about 3 MB more to a peer that stopped reading.
+- A fixed 1 MB buffer was tried and rejected: with low-bitrate video it held seconds of media that is lost when a slow connection closes.
+- Changed expectations: `test_short_stall…` and `test_isolated_slow_link…` used to require the full media however long it took; they now require the connected time to equal the entered duration.
+- Tier 1 (all `manage.py verify` steps as parallel groups): 305 backend, 49 packaging/devtools, 55 client/Qt, audits and both smokes, nothing skipped.
+- Tier 2 (copies of the operator's real videos, loopback ingest, five lives at once): timed 70 s lives at a throttled 0.89x stayed connected 70.7 s and 70.3 s (list), 70.2 s at full speed; single passes delivered the whole 26.1 s video, taking 26.2 s at full speed and 32.0 s throttled.
+
+Not verified: the new buffer on the VPS and against YouTube; how YouTube counts a disconnection.
+
 ### 1.8.0 exact lengths, H.265 — 2026-12-24
 
 Operator decisions: lengths must be right without any manual step, so the "Hiệu chỉnh" button, its commands, store and hidden offset are gone; H.265 8-bit is accepted (copy, enhanced RTMP `hvc1`). The operator's sources: 1080p H.264 High 20 Mbps CBR, 4K H.265 Main 5.1 `hvc1` 23/25 Mbps; both 30 fps CFR, closed GOP 60, 2 B-frames, AAC 384 kbps 48 kHz stereo, MP4 faststart; target host is a Server 2012 R2 VPS.

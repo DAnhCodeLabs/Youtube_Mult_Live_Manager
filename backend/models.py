@@ -10,6 +10,8 @@ from typing import Any
 
 PLAYLIST_ORDERS = {"sequential", "shuffle"}
 MAX_PLAYLIST_ITEMS = 200
+# Below this an attempt is on schedule (progress reports alone jitter by about a second).
+AIRTIME_LAG_MIN_US = 2_000_000
 
 
 def _string_list(value: Any) -> list[str]:
@@ -284,6 +286,12 @@ class RuntimeStream:
     # Single pass: media sent beyond the videos themselves (replays minus skips). The part of the current
     # attempt is counted only once it delivers media, so failed connections change nothing.
     replay_surplus_us: int = 0
+    # Timed lives: YouTube's length follows real time while connected, so time an attempt fell behind
+    # real time and never repaid counts as on air. Finished attempts add up here (persisted).
+    slow_airtime_us: int = 0
+    attempt_lag_us: int = 0
+    airtime_reached: bool = False
+    airtime_task: Any = None
     attempt_replay_us: int = 0
     playlist_media: dict[str, Any] = field(default_factory=dict)
     playlist_skips: int = 0
@@ -305,6 +313,18 @@ class RuntimeStream:
     slow_guard_paused_until: float = 0.0
     requested_start_at: datetime | None = None
 
+    def is_timed(self) -> bool:
+        """The operator entered a duration (not 24/7, not a single pass of a video or a list)."""
+        return not (self.config.once or self.config.playlist_once or self.config.run247) and self.session_target_media_us is not None
+
+    def counted_lag_us(self) -> int:
+        """Lag of the current attempt that YouTube counts as live time; ordinary jitter is ignored."""
+        return self.attempt_lag_us if self.is_timed() and self.attempt_lag_us >= AIRTIME_LAG_MIN_US else 0
+
+    def on_air_us(self) -> int:
+        """Media sent, plus (timed lives) the time a slow connection stayed on air without sending it."""
+        return self.session_media_sent_us + self.slow_airtime_us + self.counted_lag_us()
+
     def to_api(self) -> dict[str, Any]:
         result = {"id": self.id, **self.config.to_view(), "status": self.status}
         result["targetStart"] = format_start_at(self.target_start) if self.target_start else None
@@ -313,7 +333,7 @@ class RuntimeStream:
         result["plannedEndAt"] = self.planned_end_at.isoformat() if self.planned_end_at else None
         result["hardEndAt"] = self.hard_end_at.isoformat() if self.hard_end_at else None
         result["retryCount"] = self.retry_count
-        result["mediaSentMs"] = self.session_media_sent_us // 1_000
+        result["mediaSentMs"] = self.on_air_us() // 1_000
         result["mediaTargetMs"] = self.session_target_media_us // 1_000 if self.session_target_media_us else None
         result["attempts"] = self.session_attempts
         result["recoveryDowntimeMs"] = self.total_recovery_downtime_ms

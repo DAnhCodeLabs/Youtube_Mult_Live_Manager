@@ -94,6 +94,7 @@ class MainWindow(QMainWindow):
         self.paths = paths
         self.online = False
         self.closing = False
+        self.machine = None  # the MachineWindow opened beside this one (see __main__)
         self.streams: list[dict] = []
         self.jobs: list[dict] = []
         self.videos: list[dict] = []
@@ -219,6 +220,15 @@ class MainWindow(QMainWindow):
         self.nav_buttons[0].setChecked(True)
         self.nav_badge.setProperty("active", "true")
         nav.addStretch(1)
+        self.machine_button = QPushButton("Thông số máy")
+        self.machine_button.setObjectName("nav")
+        self.machine_button.setCursor(Qt.PointingHandCursor)
+        self.machine_button.setIcon(nav_icon("list"))
+        self.machine_button.setIconSize(QSize(18, 18))
+        self.machine_button.setToolTip("Mở cửa sổ đo CPU, RAM, mạng của máy")
+        self.machine_button.clicked.connect(lambda _checked=False: self.show_machine())
+        nav.addWidget(self.machine_button)
+        nav.addSpacing(8)
         engine = card("engineCard")
         engine_layout = QVBoxLayout(engine)
         engine_layout.setContentsMargins(12, 11, 12, 11)
@@ -630,6 +640,17 @@ class MainWindow(QMainWindow):
             self.refresh_videos()
         elif self.online and number == 3:
             self.refresh_telegram()
+
+    def machine_lives(self) -> list[dict]:
+        """What the machine window shows and logs about running lives: names and speeds only."""
+        return [{"name": str(item.get("name") or "Livestream")[:60], "speed": item.get("speed"),
+                 "lag": (item.get("lagMs") or 0) / 1_000, "slow": bool(item.get("slow")),
+                 "mbps": (self.stream_kbps(item) / 1_000) or None}
+                for item in self.streams if item.get("status") in STREAMING]
+
+    def show_machine(self) -> None:
+        if self.machine is not None:
+            self.machine.reveal()
 
     def set_page_size(self, kind: str, rows: int) -> None:
         rows = max(3, rows)
@@ -1432,5 +1453,7 @@ class MainWindow(QMainWindow):
                 # continues. Do not leave a disabled modal window alive.
                 dialog.set_busy(False)
             dialog.close()
+        if self.machine is not None:
+            self.machine.shutdown()
         self.bridge.close()  # Deliberately sends no stop or shutdown-engine command.
         super().closeEvent(event)

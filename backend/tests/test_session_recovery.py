@@ -127,6 +127,25 @@ class SessionRecoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(runtime.hard_end_at, planned_end + timedelta(seconds=1800))  # recovery budget
             self.assertIsNone(runtime.planned_end_monotonic)
 
+    async def test_slow_airtime_survives_a_restart(self) -> None:
+        uid = "slow-live"
+        self.save_config(uid, duration="01:00:00.000")
+        base = {"desired": "running", "targetStart": None, "plannedEnd": (datetime.now() + timedelta(minutes=5)).isoformat(),
+                "requestedMediaUs": 3_600_000_000, "targetMediaUs": 3_600_000_000, "mediaSentUs": 3_000_000_000}
+        for stored, expected in ((70_000_000, 70_000_000), (None, 0), ("x", 0), (-5, 0)):  # older/damaged files count nothing
+            self.session_store.save({uid: {**base, "slowAirtimeUs": stored}})
+            manager = await self.make_manager()
+            with patch.object(manager, "_recover_stream", new=AsyncMock()):
+                await manager.initialize()
+                runtime = manager.streams[1]
+                self.assertEqual(runtime.slow_airtime_us, expected)
+                runtime.attempt_lag_us = 6_000_000  # the running attempt is behind when the machine loses power
+                manager._persist_intent(runtime, "running", planned_end=runtime.planned_end_at)
+                self.assertEqual(self.session_store.load()[uid]["slowAirtimeUs"], expected + 6_000_000)
+                runtime.attempt_lag_us = 900_000  # ordinary jitter is not airtime
+                self.assertEqual(runtime.on_air_us(), 3_000_000_000 + expected)
+                await manager.close(preserve_sessions=True)
+
     async def test_expired_timed_session_is_not_restarted(self) -> None:
         uid = "expired-live"
         self.save_config(uid)

@@ -105,6 +105,7 @@ class RtmpLab:
         server_reader, server_writer = upstream
 
         async def publisher_to_receiver() -> None:
+            free_at = 0.0
             while True:
                 rate = self._rate_for(index)
                 while rate == 0 and not self.drop_current:
@@ -119,7 +120,10 @@ class RtmpLab:
                 await server_writer.drain()
                 connection.bytes_in += len(data)
                 if rate:
-                    await asyncio.sleep(len(data) / rate)
+                    # Pace on the clock: Windows rounds each short sleep up to 16 ms, which halved the rate.
+                    free_at = max(free_at, time.monotonic() - 0.05) + len(data) / rate
+                    if free_at > time.monotonic():
+                        await asyncio.sleep(free_at - time.monotonic())
 
         async def receiver_to_publisher() -> None:
             while data := await server_reader.read(CHUNK):
@@ -166,6 +170,10 @@ class RtmpLab:
             if connection.process:
                 await asyncio.to_thread(self._wait, connection)
         return [await asyncio.to_thread(media_seconds, connection.output) for connection in self.connections]
+
+    def connected_seconds(self) -> float:
+        """Wall time with a publisher connected: what YouTube's own length follows."""
+        return sum((item.closed_at or time.monotonic()) - item.opened_at for item in self.connections)
 
     def gaps(self) -> list[float]:
         """Seconds between one connection closing and the next one opening."""

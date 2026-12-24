@@ -148,7 +148,7 @@ class SpeedGuardMixin:
             return remaining_us / 1_000_000
         if stream.session_target_media_us is None:
             return float("inf")
-        return (stream.session_target_media_us - stream.session_media_sent_us) / 1_000_000
+        return (stream.session_target_media_us - stream.session_media_sent_us - stream.slow_airtime_us) / 1_000_000
 
     def _reconnect_blocker(self, stream: RuntimeStream, now: float) -> str | None:
         if now < stream.slow_guard_paused_until:
@@ -208,21 +208,23 @@ class SpeedGuardMixin:
             self.uplink_alerted = True
             names = ", ".join(stream.config.name for stream in slow[:5]) + ("…" if len(slow) > 5 else "")
             await self._speed_log(
-                f"Đường upload của máy không đủ ({uplink} — {names}). App không tự nối lại vì việc đó không cải thiện "
-                "băng thông. Hãy giảm số live chạy cùng lúc hoặc bitrate video.", "uplink")
+                f"Nhiều live phát chậm cùng lúc ({uplink} — {names}). Có thể do upload hoặc CPU của máy không đủ, hoặc "
+                "video có bitrate cao hơn mức một kết nối tới YouTube gửi kịp. App không tự nối lại vì thường không "
+                "giúp được. Hãy giảm bitrate video hoặc số live chạy cùng lúc.", "uplink")
             for stream in slow:
                 stream.slow_alerted = True
         elif self.uplink_alerted and not slow and all(stream.lag_debt_seconds <= RECOVERED_DEBT_SECONDS for stream in flowing):
             # Same hysteresis as a single live: the all-clear waits until every live has caught up,
             # so one quiet evaluation in the middle of a congested period cannot flap the alert.
             self.uplink_alerted = False
-            for stream in flowing:
-                stream.slow_alerted = False  # covered by the single all-clear below
-            await self._speed_log("Đường upload của máy đã đủ trở lại; các live đã bắt kịp thời gian thực.", "uplink_ok",
+            for stream in self.streams.values():
+                stream.slow_alerted = False  # covered by the single all-clear below, also between two videos
+            await self._speed_log("Các live đã hết phát chậm và bắt kịp thời gian thực.", "uplink_ok",
                                   level="INFO")
 
         for stream in flowing:
-            if stream in slow and not stream.slow_alerted and stream.slow_ticks >= CONFIRM_TICKS:
+            # A live joining a shared slowdown is covered by that alert: no second, contradictory cause.
+            if stream in slow and not uplink and not stream.slow_alerted and stream.slow_ticks >= CONFIRM_TICKS:
                 stream.slow_alerted = True
                 rate = f"{stream.current_rate:.2f}x, " if stream.current_rate is not None else ""
                 if machine:

@@ -34,11 +34,12 @@ def report(label: str, **values) -> None:
         print(f"\nE2E {label}: " + ", ".join(f"{key}={value}" for key, value in values.items()), file=sys.stderr)
 
 
-def make_clip(path: Path, seconds: float, size: str = "640x360", frequency: int = 440) -> None:
+def make_clip(path: Path, seconds: float, size: str = "640x360", frequency: int = 440, kbps: int = 1500) -> None:
     subprocess.run([str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
                     "-f", "lavfi", "-i", f"testsrc2=size={size}:rate=30",
                     "-f", "lavfi", "-i", f"sine=frequency={frequency}:sample_rate=48000", "-t", str(seconds),
-                    "-c:v", "libx264", "-preset", "veryfast", "-b:v", "1500k", "-pix_fmt", "yuv420p", "-g", "30",
+                    *(["-vf", "noise=alls=60:allf=t"] if kbps > 1500 else []),  # noise fills a real 8 Mbps
+                    "-c:v", "libx264", "-preset", "veryfast", "-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{kbps}k", "-pix_fmt", "yuv420p", "-g", "30",
                     "-keyint_min", "30", "-sc_threshold", "0", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
                     str(path)], check=True, timeout=180, creationflags=NO_WINDOW)
 
@@ -53,6 +54,10 @@ class PlaylistAndSpeedLiveTests(unittest.IsolatedAsyncioTestCase):
         for name, seconds, frequency in (("a3", 3, 330), ("b4", 4, 440), ("c5", 5, 550), ("long12", 12, 660)):
             cls.clips[name] = root / f"{name}.mp4"
             make_clip(cls.clips[name], seconds, frequency=frequency)
+        # Slow-link lengths need a real bitrate: the relay's own buffers hold over a second of a 1.5 Mbps clip.
+        for name, seconds in (("heavy5", 5), ("heavy12", 12)):
+            cls.clips[name] = root / f"{name}.mp4"
+            make_clip(cls.clips[name], seconds, kbps=8000)
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -299,7 +304,7 @@ class PlaylistAndSpeedLiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("retrying", self.lifecycle(stream_id))
 
     async def test_short_stall_is_caught_up_without_reconnecting(self) -> None:
-        stream_id = await self.add("Stall", [self.clips["c5"]], duration="00:00:45.000")
+        stream_id = await self.add("Stall", [self.clips["heavy5"]], duration="00:00:45.000")
         stream = self.manager.streams[stream_id]
         lab = self.labs[stream_id]
         started = time.monotonic()
@@ -313,11 +318,41 @@ class PlaylistAndSpeedLiveTests(unittest.IsolatedAsyncioTestCase):
         parts = await lab.parts()
         report("stall-catch-up", wall=round(wall, 2), delivered=round(parts[0], 2), attempts=stream.session_attempts)
         self.assertEqual(len(parts), 1, parts)
-        self.assertAlmostEqual(parts[0], 45.0, delta=0.5)
+        # YouTube's length is the connected wall time, so that is what must match the entered 45 s.
+        self.assertAlmostEqual(self.labs[stream_id].connected_seconds(), 45.0, delta=1.5)
+        self.assertLess(wall, 45 + 3.0, f"wall={wall:.1f}s")
         self.assertEqual(stream.session_attempts, 1)
-        # Without catch-up the session would end ~8 s late; the bounded catch-up repays part of it.
-        self.assertLess(wall, 45 + 8 + 1.5 - 2.0, f"wall={wall:.1f}s")
+        # Without catch-up 8 s of content would be missing; the bounded catch-up repays part of it first.
+        self.assertGreater(parts[0], 45 - 8 + 2.0)
+        self.assertLessEqual(parts[0], 45.5)
         self.assertNotIn("slow_reconnect", self.speed_kinds())
+
+    async def test_timed_live_on_a_slow_link_ends_on_time(self) -> None:
+        # VPS log 2026-12-24: at 0.89x two one-hour lives became 1:01:16 and 1:01:17 on YouTube.
+        single = await self.add("Slow one", [self.clips["heavy5"]], duration="00:00:30.000")
+        several = await self.add("Slow list", [self.clips["heavy12"], self.clips["heavy12"]], duration="00:00:30.000")
+        for stream_id in (single, several):
+            self.labs[stream_id].rate = 850_000  # the clips need about 1 MB/s
+            await self.manager.start(stream_id)
+        await self.wait_for(lambda: all(self.manager.streams[i].status == "Ended" for i in (single, several)), 70, "end")
+        for stream_id in (single, several):
+            stream, lab = self.manager.streams[stream_id], self.labs[stream_id]
+            sent = stream.session_media_sent_us / 1e6
+            report("slow-timed", connected=round(lab.connected_seconds(), 2), sent=round(sent, 2))
+            self.assertLess(sent, 27.0, "the link was not slow enough to prove anything")
+            self.assertAlmostEqual(lab.connected_seconds(), 30.0, delta=2.0)
+            self.assertAlmostEqual(stream.to_api()["mediaSentMs"] / 1_000, 30.0, delta=1.0)
+            self.assertEqual(self.lifecycle(stream_id)[-1], "completed")
+            self.assertNotIn("retrying", self.lifecycle(stream_id))
+
+    async def test_single_pass_on_a_slow_link_is_never_cut(self) -> None:
+        stream_id = await self.add("Once slow", [self.clips["heavy12"]], mode="once")
+        self.labs[stream_id].rate = 800_000
+        await self.manager.start(stream_id)
+        stream = self.manager.streams[stream_id]
+        await self.wait_for(lambda: stream.status == "Ended", 60, "end")
+        self.assertAlmostEqual(sum(await self.labs[stream_id].parts()), 12.0, delta=0.3)
+        self.assertEqual(stream.slow_airtime_us, 0)
 
     async def _guard_fast(self):
         # Shrunk thresholds, but kept above the measurement noise of a healthy live: FFmpeg reports
@@ -329,15 +364,15 @@ class PlaylistAndSpeedLiveTests(unittest.IsolatedAsyncioTestCase):
                               STUCK_WINDOW_SECONDS=6.0, MIN_REMAINING_SECONDS=5.0, MIN_HARD_CAP_SECONDS=5.0,
                               HOST_RECONNECT_SPACING_SECONDS=0.0, RECOVERED_DEBT_SECONDS=2.5)
 
-    async def test_isolated_slow_link_is_reconnected_once_and_delivers_exactly(self) -> None:
+    async def test_isolated_slow_link_is_reconnected_once_and_lasts_exactly(self) -> None:
         with await self._guard_fast():
             await self.manager.close()
             self.manager.closing = False
             await self.manager.initialize()
-            slow_id = await self.add("Slow", [self.clips["c5"]], duration="00:00:40.000")
+            slow_id = await self.add("Slow", [self.clips["heavy5"]], duration="00:00:40.000")
             fine_id = await self.add("Fine", [self.clips["b4"]], duration="00:00:40.000")
             # The first connection of "Slow" gets ~half the bitrate; the reconnect gets a clean link.
-            self.labs[slow_id].rate = lambda index: 100_000 if index == 0 else None
+            self.labs[slow_id].rate = lambda index: 550_000 if index == 0 else None
             await self.manager.start(slow_id)
             await self.manager.start(fine_id)
             slow, fine = self.manager.streams[slow_id], self.manager.streams[fine_id]
@@ -350,7 +385,10 @@ class PlaylistAndSpeedLiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("slow_recovered", kinds)
         self.assertNotIn("uplink", kinds)
         self.assertEqual(len(slow_parts), 2, slow_parts)
-        self.assertAlmostEqual(sum(slow_parts), 40.0, delta=0.6, msg=f"slow parts={slow_parts}")
+        # On air for exactly the entered time: the slow first connection counts in full, as on YouTube.
+        self.assertAlmostEqual(self.labs[slow_id].connected_seconds(), 40.0, delta=1.5, msg=f"slow parts={slow_parts}")
+        self.assertAlmostEqual((slow.session_media_sent_us + slow.slow_airtime_us) / 1e6, 40.0, delta=0.6)
+        self.assertAlmostEqual(sum(slow_parts), slow.session_media_sent_us / 1e6, delta=1.0, msg=f"slow parts={slow_parts}")
         self.assertEqual(len(fine_parts), 1, fine_parts)
         self.assertAlmostEqual(fine_parts[0], 40.0, delta=0.5)
         self.assertEqual(slow.retry_count, 0)  # a speed reconnect is not a failure

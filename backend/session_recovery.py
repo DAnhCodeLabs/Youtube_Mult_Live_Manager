@@ -55,6 +55,7 @@ class SessionRecoveryMixin:
             "sourceSnapshot": stream.once_source.to_record() if stream.once_source else None,
             "sourceCursorFrame": stream.source_cursor_frame,
             "replaySurplusUs": stream.replay_surplus_us,
+            "slowAirtimeUs": stream.slow_airtime_us + stream.counted_lag_us(),
             "activationId": stream.activation_id,
             "requestedStartAt": stream.requested_start_at.isoformat() if stream.requested_start_at else None,
         }
@@ -138,6 +139,8 @@ class SessionRecoveryMixin:
                 continue
             surplus = intent.get("replaySurplusUs")
             stream.replay_surplus_us = surplus if type(surplus) is int else 0
+            slow_airtime = intent.get("slowAirtimeUs")
+            stream.slow_airtime_us = max(0, slow_airtime) if type(slow_airtime) is int else 0
             stream.last_error_class = str(intent.get("lastErrorClass") or "")[:64]
             if stream.config.playlist:
                 self._restore_playlist_position(stream, intent)

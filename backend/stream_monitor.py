@@ -24,6 +24,8 @@ MEDIA_RATE_WARN_THRESHOLD = 0.90
 MEDIA_RATE_RECOVER_THRESHOLD = 0.97
 MEDIA_RATE_WARN_SAMPLES = 3
 PACING_SUMMARY_SECONDS = 60.0
+# On a slow connection FFmpeg needs about this long to send what it has queued after being told to stop.
+AIRTIME_STOP_US = 2_000_000
 
 
 class FfmpegMonitorMixin:
@@ -36,6 +38,30 @@ class FfmpegMonitorMixin:
             for other in self.streams.values()
             if other is not exclude and other.status in {"Live", "Retrying", "Finalizing"}
         )
+
+    @staticmethod
+    def _bank_airtime(stream: RuntimeStream) -> None:
+        """An attempt ended: keep the lag it never repaid, and finish if the entered duration is on air."""
+        stream.slow_airtime_us += stream.counted_lag_us()
+        stream.attempt_lag_us = 0
+        if stream.slow_airtime_us and stream.is_timed() and stream.on_air_us() >= stream.session_target_media_us:
+            stream.airtime_reached = True
+
+    def _track_airtime(self, stream: RuntimeStream, process: asyncio.subprocess.Process, output_us: int, now: float) -> None:
+        """End a timed live when its real time on air reaches the entered duration.
+
+        Measured on YouTube (2026-12-24): lives sent at 0.89x were 76 s longer than the media they sent,
+        exactly their connected wall time. Sending the rest of the media would only overrun.
+        """
+        if stream.attempt_media_origin_at is None:
+            return
+        elapsed_us = round((now - stream.attempt_media_origin_at) * 1_000_000)
+        stream.attempt_lag_us = max(0, elapsed_us - (output_us - stream.attempt_media_origin_us))
+        if not stream.counted_lag_us() or stream.airtime_reached or stream.stop_requested or self.closing:
+            return
+        if stream.on_air_us() + AIRTIME_STOP_US >= stream.session_target_media_us:
+            stream.airtime_reached = True
+            stream.airtime_task = asyncio.create_task(self._terminate_process(process), name=f"airtime-{stream.id}")
 
     async def _check_bandwidth(self, stream: RuntimeStream, media: Any) -> None:
         """Warn (never block) when a new session would exceed the declared upload capacity."""
@@ -180,6 +206,7 @@ class FfmpegMonitorMixin:
                     stream.session_media_sent_us,
                     stream.attempt_base_media_us + output_us,
                 )
+                self._track_airtime(stream, process, output_us, now_monotonic)
                 if now_monotonic - getattr(self, "_progress_state_at", 0.0) >= PROGRESS_STATE_INTERVAL_SECONDS:
                     self._progress_state_at = now_monotonic
                     await self._emit_state()

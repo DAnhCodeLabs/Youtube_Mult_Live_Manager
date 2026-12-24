@@ -17,6 +17,7 @@ from PySide2.QtWidgets import QApplication, QLineEdit, QMessageBox
 from .app import MainWindow
 from .bridge import EngineBridge
 from .client import EngineClient
+from .monitor import MachineWindow, place_beside
 from .runtime import RuntimePaths, confine_to_project, ensure_engine
 from .theme import STYLE
 from .dialogs import NetworkSettingsDialog, PlaylistDialog, StreamDialog
@@ -84,12 +85,14 @@ def main(argv: list[str] | None = None) -> int:
             app.setWindowIcon(QIcon(str(icon)))
         bridge = EngineBridge(EngineClient(paths.data / "engine.token", port=paths.port))
         window = MainWindow(bridge, paths)
+        machine = MachineWindow(paths, window.machine_lives, network=not args.smoke_result)
         focused = {"count": 0}
 
         def focus() -> None:
             focused["count"] += 1
             if window.isMinimized():
                 window.showNormal()
+            machine.reveal(activate=False)
             window.show()
             window.raise_()
             window.activateWindow()
@@ -99,6 +102,9 @@ def main(argv: list[str] | None = None) -> int:
             bridge.close()
             return 0
         window.show()
+        window.machine = machine
+        machine.start()
+        place_beside(window, machine)
         if args.smoke_result:
             args.smoke_result.parent.mkdir(parents=True, exist_ok=True)
             args.smoke_result.with_suffix(".listening").write_text("ready", encoding="utf-8")
@@ -217,6 +223,13 @@ def main(argv: list[str] | None = None) -> int:
                         if network.mode.currentData() != "warn" or network.upload_value() != 25.0:
                             raise RuntimeError("Compiled network settings contract failed")
                         network.deleteLater()
+                        # The machine window opened with the app, measures and writes its log.
+                        if not machine.isVisible() or not machine.shown or not machine.monitor.logged or machine.monitor.log.error:
+                            raise RuntimeError(f"Machine window is not measuring ({machine.monitor.failure or machine.monitor.log.error})")
+                        machine.close()
+                        window.machine_button.click()
+                        if not machine.isVisible():
+                            raise RuntimeError("Machine window did not reopen")
                         for number in range(4):
                             window.pages.setCurrentIndex(number)
                         window.pages.setCurrentIndex(0)
@@ -226,6 +239,7 @@ def main(argv: list[str] | None = None) -> int:
                               "commandsPending": len(window.pending), "focusRequests": focused["count"]}
                     if args.screenshot:
                         window.grab().save(str(args.screenshot))
+                        machine.grab().save(str(args.screenshot.with_name(args.screenshot.stem + "-machine.png")))
                 args.smoke_result.parent.mkdir(parents=True, exist_ok=True)
                 args.smoke_result.write_text(json.dumps(result), encoding="utf-8")
                 timer.stop()

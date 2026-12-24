@@ -16,7 +16,7 @@ from backend.media import (
     MediaInfo,
     MediaProbeError,
     VideoStream,
-    build_ffmpeg_args,
+    build_ffmpeg_args, send_buffer_bytes,
     create_stream_plan,
     media_advisories,
     parse_probe,
@@ -242,6 +242,11 @@ class MediaPlanTests(unittest.TestCase):
         self.assertEqual(args[args.index("-progress") + 1], "pipe:1")
         self.assertEqual(args[args.index("-rw_timeout") + 1], "15000000")
         self.assertEqual(args[args.index("-tcp_keepalive") + 1], "1")
+        # Windows Server 2012 R2 capped each 20 Mbps live at 18-19 Mbps with its own small send buffer.
+        self.assertGreaterEqual(int(args[args.index("-send_buffer_size") + 1]), 512 * 1024)  # bitrate unknown here
+        self.assertEqual(send_buffer_bytes(20_552), 513_800)  # the video that ran at 0.89x: 8 times the 64 KB
+        self.assertEqual(send_buffer_bytes(1_600), 64 * 1024)
+        self.assertLess(args.index("-send_buffer_size"), args.index("rtmps://a.rtmps.youtube.com/live2/key"))
         self.assertIn("-re", args)
         self.assertNotIn("-readrate", args)
         # Layer 1 of speed protection: a bounded catch-up after short stalls, never a burst.

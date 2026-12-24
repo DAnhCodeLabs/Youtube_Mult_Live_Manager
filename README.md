@@ -68,9 +68,11 @@ git pull
 ### Giữ live ổn định
 
 - **Bù chậm:** sau một đợt nghẽn ngắn, live tự đuổi kịp ở tốc độ tối đa 1,1x.
+- **Đúng giờ khi mạng chậm:** live lặp theo thời lượng vẫn kết thúc đúng thời lượng đã nhập. Live phát một lượt không bị cắt, nên có thể dài hơn khi mạng chậm.
 - **Tự nối lại:** chỉ khi kết nối riêng của một live bị chậm kéo dài, tối đa 3 lần mỗi giờ. Nếu cả đường truyền hoặc máy quá tải, ứng dụng chỉ cảnh báo.
 - **Server dự phòng:** tự chuyển khi server chính của YouTube không kết nối được 2 lần liên tiếp.
 - **Cảnh báo băng thông:** khai báo tốc độ upload ở ô "Upload ước tính" để được báo khi sắp vượt 80%.
+- **Cửa sổ "Thông số máy":** mở cùng ứng dụng, hiện CPU, RAM, mạng, độ trễ tới YouTube và tốc độ từng live, đồng thời ghi vào `logs/thong-so-may_<ngày>.log`. Đóng nhầm thì bấm "Thông số máy" ở cột trái. Khi đóng ứng dụng, việc đo cũng dừng; live vẫn chạy.
 - **Telegram:** báo khi live bắt đầu, hoàn thành, mất kết nối, phục hồi, phát chậm hoặc cần xử lý.
 
 ## Yêu cầu của video

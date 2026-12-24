@@ -391,6 +391,9 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         stream.playlist_item_offset_us = 0
         stream.attempt_item_start_us = 0
         stream.replay_surplus_us = 0
+        stream.slow_airtime_us = 0
+        stream.attempt_lag_us = 0
+        stream.airtime_reached = False
         stream.attempt_replay_us = 0
         stream.playlist_skips = 0
         stream.transition_pending = ""
@@ -757,7 +760,8 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
             if datetime.now() >= stream.hard_end_at:
                 await self._complete_stream(stream, reason="Hết quỹ phục hồi trước khi khởi chạy; thời lượng có thể chưa đủ.", degraded=True)
                 return
-            remaining_media_us = max(1, (stream.session_target_media_us or 0) - stream.session_media_sent_us)
+            remaining_media_us = max(1, (stream.session_target_media_us or 0)
+                                     - stream.session_media_sent_us - stream.slow_airtime_us)
             remaining_duration = self._duration_text(remaining_media_us / 1_000_000)
 
         once_options = {"playback_mode": "once", "seek_seconds": seek_seconds} if config.once else {}
@@ -884,6 +888,8 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         stream.attempt_media_origin_us = 0
         stream.current_rate = None
         stream.lag_debt_seconds = 0.0
+        stream.attempt_lag_us = 0
+        stream.airtime_reached = False
         stream.debt_history = []
         stream.attempt_base_media_us = stream.session_media_sent_us
         stream.attempt_progress_ended = False
@@ -1205,6 +1211,7 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         stream.progress_task = None
         stream.health_task = None
         error_tail = list(stream.stderr_tail)
+        self._bank_airtime(stream)
         if stream.deadline_task:
             stream.deadline_task.cancel()
             stream.deadline_task = None
@@ -1219,6 +1226,10 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
                 await self._lifecycle(stream, "stopped")
         # progress=end + đủ media là hoàn tất chuẩn; chỉ hard deadline mới chấp nhận kết thúc
         # degraded và không retry.
+        elif stream.airtime_reached:
+            await self._complete_stream(
+                stream, reason=f"Đã lên sóng đủ thời lượng theo thời gian thực; đường truyền chậm "
+                               f"{stream.slow_airtime_us / 1_000_000:.0f} giây nên phần nội dung đó không phát thêm.")
         elif stream.slow_reconnect_requested and not self._session_due_to_end(stream):
             stream.slow_reconnect_requested = False
             await self._begin_transition(stream, "slow")
@@ -1237,7 +1248,8 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
             and not stream.config.playlist_once
             and stream.attempt_progress_ended
             and stream.session_target_media_us is not None
-            and stream.session_media_sent_us + MEDIA_COMPLETION_TOLERANCE_US >= stream.session_target_media_us
+            and stream.session_media_sent_us + stream.slow_airtime_us + MEDIA_COMPLETION_TOLERANCE_US
+            >= stream.session_target_media_us
         ):
             await self._complete_stream(stream, reason="FFmpeg đã gửi đủ media target và đóng RTMPS mềm.")
         elif self._playlist_item_done(stream, exit_code):
@@ -1265,7 +1277,8 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         if stream.config.playlist_once:
             return False
         return (stream.session_target_media_us is not None
-                and stream.session_media_sent_us + MEDIA_COMPLETION_TOLERANCE_US >= stream.session_target_media_us)
+                and stream.session_media_sent_us + stream.slow_airtime_us + MEDIA_COMPLETION_TOLERANCE_US
+                >= stream.session_target_media_us)
 
     def _playlist_item_done(self, stream: RuntimeStream, exit_code: int) -> bool:
         if not stream.config.is_playlist or exit_code != 0 or not stream.attempt_progress_ended:
@@ -1279,7 +1292,7 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
     async def _next_playlist_item(self, stream: RuntimeStream) -> None:
         finished = Path(self._playlist_current_path(stream)).name
         target = None if stream.config.playlist_once else stream.session_target_media_us
-        if target is not None and stream.session_media_sent_us + 1_000_000 >= target:
+        if target is not None and stream.session_media_sent_us + stream.slow_airtime_us + 1_000_000 >= target:
             await self._complete_stream(stream, reason="Đã phát đủ thời lượng ở cuối một video trong danh sách.")
             return
         if not self._advance_playlist(stream):

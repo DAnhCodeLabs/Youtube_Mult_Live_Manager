@@ -220,6 +220,19 @@ class SpeedGuardTests(unittest.IsolatedAsyncioTestCase):
         await run(host, 0, 400, lambda s, now: max(0.0, (now - (90 if s is first else 100)) * 0.3))
         self.assertEqual(host.kinds(), ["uplink"])
 
+    async def test_live_joining_a_shared_slowdown_gets_no_contradictory_cause(self) -> None:
+        # VPS log 2026-12-24: two lives at 0.89x raised the shared alert; the third (0.94x) was then told
+        # its own connection was at fault and that the app would reconnect, which it never did.
+        host = Host()
+        third = host.add("C", target_seconds=7200)
+        for name in "AB":
+            host.add(name, target_seconds=7200)
+        await run(host, 0, 700, lambda s, now: max(0.0, (now - 90) * (0.06 if s is third else 0.113)))
+        self.assertEqual(host.kinds(), ["uplink"])
+        self.assertEqual(host.terminated, [])
+        self.assertNotIn("Đường upload của máy không đủ", host.logs[0]["message"])
+        self.assertIn("bitrate", host.logs[0]["message"])
+
     async def test_large_debt_being_repaid_is_not_a_new_slowdown(self) -> None:
         host = Host()
         stream = host.add("A", target_seconds=7200)

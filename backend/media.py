@@ -454,6 +454,19 @@ def create_stream_plan(
 
 # Gentle on purpose: a high catch-up rate bursts into a link that just recovered from congestion.
 READRATE_CATCHUP = "1.10"
+# Data one connection may have in flight, as playing time of the video (OBS sizes its buffer from the
+# bitrate too). Server 2012 R2 kept 20 Mbps lives at 18-19 Mbps with its own value: 64 KB per 23 ms
+# round trip fits that. 0.2 s leaves room for a 200 ms round trip; more would only add media that is
+# counted as sent but lost when a slow connection closes.
+SEND_BUFFER_SECONDS = 0.2
+SEND_BUFFER_MIN_BYTES = 64 * 1024
+SEND_BUFFER_UNKNOWN_BYTES = 512 * 1024
+
+
+def send_buffer_bytes(source_bitrate_kbps: int | None) -> int:
+    if not source_bitrate_kbps:
+        return SEND_BUFFER_UNKNOWN_BYTES
+    return max(SEND_BUFFER_MIN_BYTES, round(source_bitrate_kbps * 1_000 / 8 * SEND_BUFFER_SECONDS))
 
 
 def build_ffmpeg_args(
@@ -506,7 +519,8 @@ def build_ffmpeg_args(
     if output_url.lower().startswith(("rtmp://", "rtmps://")):
         # Timeout I/O + keepalive giúp supervisor nhận biết peer chết; watchdog progress vẫn là lớp
         # bảo vệ thứ hai.
-        args.extend(["-rw_timeout", "15000000", "-tcp_keepalive", "1", "-tcp_nodelay", "1", "-rtmp_live", "live"])
+        args.extend(["-rw_timeout", "15000000", "-tcp_keepalive", "1", "-tcp_nodelay", "1", "-rtmp_live", "live",
+                     "-send_buffer_size", str(send_buffer_bytes(media.source_bitrate_kbps))])
         if media.video.codec == "hevc":
             args.extend(["-rtmp_enhanced_codecs", "hvc1"])
     args.append(output_url)
