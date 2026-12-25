@@ -22,14 +22,14 @@ def main() -> None:
                "--include-qt-plugins=platforms,styles,iconengines,imageformats",
                "--nofollow-import-to=PySide2.QtWebEngine,PySide2.QtWebEngineWidgets,PySide2.QtQml,PySide2.QtQuick",
                "--assume-yes-for-downloads", "--remove-output", f"--output-dir={output}",
-               "--output-filename=StreamNexa.exe", "--windows-console-mode=disable",
-               "--company-name=StreamNexa", "--product-name=StreamNexa",
+               "--output-filename=LiveSolis.exe", "--windows-console-mode=disable",
+               "--company-name=LiveSolis", "--product-name=LiveSolis",
                f"--file-version={version}.0", f"--product-version={version}.0",
-               f"--windows-icon-from-ico={ROOT / 'build/assets/streamnexa.ico'}",
+               f"--windows-icon-from-ico={ROOT / 'build/assets/livesolis.ico'}",
                str(ROOT / "build/ui_entry.py")]
     subprocess.run(command, cwd=ROOT, check=True)
-    executable = next(output.rglob("StreamNexa.exe"))
-    destination = ROOT / "artifacts/package-qt/StreamNexa"
+    executable = next(output.rglob("LiveSolis.exe"))
+    destination = ROOT / "artifacts/package-qt/LiveSolis"
     if destination.exists():
         shutil.rmtree(destination)
     shutil.copytree(executable.parent, destination)
@@ -50,7 +50,7 @@ def main() -> None:
         shutil.copy2(ROOT / "bin" / name, bin_dir / name)
     assets = resources / "assets"
     assets.mkdir()
-    shutil.copy2(ROOT / "build/assets/streamnexa.ico", assets / "streamnexa.ico")
+    shutil.copy2(ROOT / "build/assets/livesolis.ico", assets / "livesolis.ico")
     (destination / "build-metadata.json").write_text(json.dumps({"version": version, "ui": "PySide2", "qt": "5.15.2",
                    "pythonUi": "3.10.11", "pythonBackend": "3.12", "msvcToolset": "VS2022-v143-14.44",
                    "target": "Server 2012 R2 Desktop Experience and Windows 10/11 x64",

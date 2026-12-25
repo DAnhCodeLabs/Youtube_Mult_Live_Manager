@@ -30,6 +30,14 @@ Operator's VPS: Windows Server 2012 R2 Datacenter on QEMU, 4 vCPU 2.4 GHz, 8 GB 
 
 Not verified there: network loss and reboot during a live, more than six lives at once, the MSI. Telegram delivery failed on that host because its token is rejected.
 
+### 1.8.0 LiveSolis name and logo, no log page — 2026-12-25
+
+- Tier 1 in parallel groups: 340 backend, 50 packaging/devtools (1 new), 99 client/Qt (3 new; the 2 tests of the removed log page went with it), audits; nothing skipped. Both smokes first failed because they expected 5 pages; with the expected number set to 4 they pass.
+- Tier 2: a configuration with a sealed stream key written by the previous commit opened in this version with the key intact; the smokes open the real window from source and through `run.bat`.
+- Logo: own 3D render, `build/assets/livesolis.ico` (9 sizes, the ones up to 40 px drawn separately for legibility) and `livesolis.png` (512 px).
+
+Not verified: a packaged build (new `LiveSolis.exe`, MSI upgrade over an installed StreamNexa 1.7), Server 2012 R2. The name was only looked up quickly on the web; no trademark search.
+
 ### 1.8.0 one log file per live — 2026-12-25
 
 - Cause: every FFmpeg start had its own file, so six real lives left 131 stream logs, all but one empty (78 from one 4K 24/7 list of 2-minute videos). Now one file per session.

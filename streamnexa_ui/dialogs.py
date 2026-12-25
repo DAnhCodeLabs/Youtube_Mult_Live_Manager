@@ -1198,7 +1198,7 @@ class NetworkSettingsDialog(QDialog):
         outer.addSpacing(6)
         outer.addWidget(_section("BẢO VỆ TỐC ĐỘ PHÁT"))
         self.mode = ChoiceCards([("Tự xử lý", "Chẩn đoán và tự nối lại khi cần", "auto"),
-                                 ("Chỉ cảnh báo", "Báo qua Nhật ký và Telegram", "warn"),
+                                 ("Chỉ cảnh báo", "Báo ở cửa sổ Thông số máy và Telegram", "warn"),
                                  ("Tắt", "Không theo dõi tốc độ", "off")])
         self.mode.setCurrentIndex(max(0, self.mode.findData(speed_guard)))
         outer.addWidget(self.mode)

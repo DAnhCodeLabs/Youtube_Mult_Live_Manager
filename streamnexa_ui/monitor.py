@@ -129,7 +129,7 @@ class MachineWindow(QWidget):
         self.setObjectName("terminal")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setAttribute(Qt.WA_QuitOnClose, False)
-        self.setWindowTitle("StreamNexa · Thông số máy")
+        self.setWindowTitle("LiveSolis · Thông số máy")
         self.setStyleSheet(STYLE)
         self.setMinimumWidth(340)
         self.resize(WIDTH, 520)
@@ -227,7 +227,9 @@ class MachineWindow(QWidget):
         QTimer.singleShot(1500, lambda: self.copy_button.setText("Chép log"))
 
     def open_folder(self) -> None:
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.paths.data / "logs")))
+        folder = self.paths.data / "logs"
+        folder.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def reveal(self, activate: bool = True) -> None:
         if self.isMinimized():

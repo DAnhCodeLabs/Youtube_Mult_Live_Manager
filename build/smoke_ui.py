@@ -38,7 +38,7 @@ def main() -> None:
     package = args.package.resolve() if args.package else None
     if package and args.launcher:
         parser.error("--launcher tests the development BAT, not the packaged executable")
-    app_command = [str(package / "StreamNexa.exe")] if package else [str(ROOT / ".runtime/qt-python310/python.exe"), "-m", "streamnexa_ui"]
+    app_command = [str(package / "LiveSolis.exe")] if package else [str(ROOT / ".runtime/qt-python310/python.exe"), "-m", "streamnexa_ui"]
     if args.launcher:
         # Absolute path: cmd.exe skips the current directory for bare names when
         # NoDefaultCurrentDirectoryInExePath is set (a common hardening policy).
@@ -111,7 +111,7 @@ def main() -> None:
             if app.returncode or not result.is_file():
                 raise RuntimeError(f"Qt smoke failed exit={app.returncode}: {stderr.decode(errors='replace')[-1200:]}")
             report = json.loads(result.read_text(encoding="utf-8"))
-            if not report.get("ok") or report.get("pages") != 5 or report.get("focusRequests", 0) < 1:
+            if not report.get("ok") or report.get("pages") != 4 or report.get("focusRequests", 0) < 1:
                 raise RuntimeError(f"Qt smoke assertions failed: {report}")
             if stderr.strip():
                 raise RuntimeError(f"Unexpected Qt stderr: {stderr.decode(errors='replace')[-1200:]}")
@@ -145,7 +145,7 @@ def main() -> None:
             if client.request("list")["streams"][0]["status"] != "Stopped":
                 raise RuntimeError("Native single-pass schedule Stop failed")
             client.request("delete", {"id": stream_id})
-            print(f"QT_{'BAT_LAUNCHER' if args.launcher else 'NATIVE'}_SMOKE_GREEN: visible window, authentication, 5 pages, batch table, single instance, UI-close independence, single-pass inspection/save/schedule/stop, playlist form/editor (Drive link paste) and network settings"
+            print(f"QT_{'BAT_LAUNCHER' if args.launcher else 'NATIVE'}_SMOKE_GREEN: visible window, authentication, 4 pages, batch table, single instance, UI-close independence, single-pass inspection/save/schedule/stop, playlist form/editor (Drive link paste) and network settings"
                   + (", cold engine start without console" if not package else ""))
         finally:
             # A source engine deliberately outlives the UI process. Shut down

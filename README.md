@@ -1,4 +1,6 @@
-# StreamNexa
+<img src="build/assets/livesolis.png" width="96" alt="Logo LiveSolis">
+
+# LiveSolis
 
 Ứng dụng Windows phát nhiều livestream YouTube cùng lúc từ video có sẵn: đặt lịch, lặp theo thời lượng, chạy 24/7 hoặc phát hết danh sách rồi dừng. Engine chạy độc lập, đóng giao diện thì live vẫn tiếp tục.
 
@@ -88,7 +90,7 @@ git pull
 - **Server dự phòng:** tự chuyển khi server chính của YouTube không kết nối được 2 lần liên tiếp.
 - **Cảnh báo băng thông:** khai báo tốc độ upload ở ô "Upload ước tính" để được báo khi sắp vượt 80%. Lượng gửi thật cao hơn bitrate video khoảng 37%, nên hãy chừa dư.
 - **Cửa sổ "Thông số máy":** mở cùng ứng dụng, hiện CPU, RAM, mạng, độ trễ tới YouTube. Tốc độ từng live nằm trên cùng, tự cập nhật khoảng 2 giây một lần (mượt, chậm, đang đuổi kịp, đang đứng). Log ẩn sẵn, bấm "Hiện log" khi cần, và luôn được ghi vào `logs/thong-so-may_<ngày>.log`. Đóng nhầm thì bấm "Thông số máy" ở cột trái. Khi đóng ứng dụng, việc đo cũng dừng; live vẫn chạy.
-- **Nhật ký:** mỗi lần chạy, mỗi live có đúng một file trong `data/logs`, tên dạng `4_4K-Lap-45-phut_20261225_105200.log`. File ghi danh sách video, từng lần chuyển video, mất kết nối, tốc độ 5 phút một lần, và phần kết quả ở cuối. Engine khởi động lại giữa chừng thì ghi tiếp vào file cũ. Tự xóa sau 7 ngày.
+- **Nhật ký:** bấm **Thông số máy → Mở thư mục log**. Mỗi lần chạy, mỗi live có đúng một file trong `data/logs`, tên dạng `4_4K-Lap-45-phut_20261225_105200.log`. File ghi danh sách video, từng lần chuyển video, mất kết nối, tốc độ 5 phút một lần, và phần kết quả ở cuối. Engine khởi động lại giữa chừng thì ghi tiếp vào file cũ. Tự xóa sau 7 ngày.
 - **Telegram:** báo khi live bắt đầu, hoàn thành, mất kết nối, phục hồi, phát chậm hoặc cần xử lý.
 
 ## Yêu cầu của video
@@ -160,7 +162,7 @@ Qt 5 được giữ lại để hướng tới Windows Server 2012 R2. Quy tắc
 .venv\Scripts\python.exe manage.py release
 ```
 
-Kết quả nằm trong `artifacts/`: bộ cài MSI, gói ZIP và mã kiểm tra SHA-256. Máy sử dụng bộ cài không cần Python. Chương trình cài vào Program Files, dữ liệu nằm ở `C:\ProgramData\StreamNexa`.
+Kết quả nằm trong `artifacts/`: bộ cài MSI, gói ZIP và mã kiểm tra SHA-256. Máy sử dụng bộ cài không cần Python. Chương trình cài vào Program Files, dữ liệu nằm ở `C:\ProgramData\StreamNexa` (tên cũ của ứng dụng, được giữ để không mất dữ liệu đang có).
 
 - Bộ cài chưa được ký số, nên Windows có thể hiện cảnh báo khi cài.
 - Chạy từ mã nguồn (`run.bat`) đã dùng thật trên một VPS Windows Server 2012 R2 với YouTube; xem [kết quả](docs/ai-context/VALIDATION.md).

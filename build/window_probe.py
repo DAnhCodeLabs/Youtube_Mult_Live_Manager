@@ -198,7 +198,7 @@ def has_visible_main_window(root_pid: int) -> bool:
         if pid.value in owned and user.IsWindowVisible(hwnd):
             title = ctypes.create_unicode_buffer(200)
             user.GetWindowTextW(hwnd, title, len(title))
-            if title.value.startswith("StreamNexa"):
+            if title.value.startswith("LiveSolis"):
                 found = True
         return True
     user.EnumWindows(visit, 0)

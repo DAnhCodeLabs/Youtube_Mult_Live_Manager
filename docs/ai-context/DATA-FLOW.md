@@ -42,7 +42,7 @@ The Qt bridge allows 24 ordinary pending requests with capacity up to 32 for con
 |---|---|---|
 | `ready` | daemon/client bridge | UI connection state; protocol/capability check |
 | `state` | manager | Qt stream view refresh; deliberately not written to operational journal |
-| `log` | manager/engine | UI log view, application log, whitelisted operational journal record |
+| `log` | manager/engine | UI detail panel and error banner, per-live log file, whitelisted operational journal record |
 | `lifecycle` | manager | daemon journal and Telegram formatter/queue; not a direct UI projection |
 | `telemetry`, `session_summary` | manager | operational journal/observability |
 | `drive-job-state` | engine | pending Drive task UI |
@@ -166,7 +166,7 @@ The UI process measures the machine every 2 s on its own thread and writes one l
 
 Setup is automatic in the Qt client: a complete token (format-checked client-side, debounced) runs `telegram-verify` then `telegram-discover-chats`; discovery returns chats newest first, drops chats the bot was removed from, follows group-to-supergroup migration, and names a `recommended` chat (newest group/supergroup/channel, else newest private). The client fills Chat ID and enables alerts, re-polls every 3 s for up to 120 s while no chat is visible, and still requires an explicit `telegram-save`. Lookups use their own request key so typing is never disabled.
 
-Messages use Telegram HTML (bold/italic only, every dynamic value escaped, link previews off) in one layout: icon + bold status · stream name; one or two facts; a 👉 next step for failures and safe stops; an italic `StreamNexa · host · time` footer. A markup rejection is resent as plain text so no alert is lost. Templates live in `backend/notifications.py` (lifecycle, operational, engine restart, connection test).
+Messages use Telegram HTML (bold/italic only, every dynamic value escaped, link previews off) in one layout: icon + bold status · stream name; one or two facts; a 👉 next step for failures and safe stops; an italic `LiveSolis · host · time` footer. A markup rejection is resent as plain text so no alert is lost. Templates live in `backend/notifications.py` (lifecycle, operational, engine restart, connection test).
 
 Lifecycle events are safe structured metadata emitted by manager. `started`/`recovered` are emitted only when the attempt's first media is accepted by ingest (first FFmpeg progress with output time > 0), never at process spawn; an attempt that cannot reach or is refused by ingest produces only `retrying`, and recovery downtime is measured to that first media. Daemon writes them to the operational journal, formats a user message, deduplicates by event/session key, and queues delivery. A dedicated worker rate-limits sends and retries transient Telegram errors with bounded delays; streaming never waits for Telegram. Supervisor alerts use the same stored configuration on a best-effort basis.
 

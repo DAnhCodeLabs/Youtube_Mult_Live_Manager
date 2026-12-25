@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 NATIVE_ROOT = ROOT / "artifacts" / "native"
 RUNTIME_ROOT = ROOT / "artifacts" / "runtime"
-ICON = ROOT / "build" / "assets" / "streamnexa.ico"
+ICON = ROOT / "build" / "assets" / "livesolis.ico"
 from build.metadata import get_version
 from build.legacy_ucrt import LEGACY_UCRT_HASHES
 
@@ -18,10 +18,10 @@ VERSION = get_version()
 
 
 TARGETS = (
-    (ROOT / "backend" / "daemon.py", "streamnexa-engine.exe", "engine", "StreamNexa streaming engine"),
-    (ROOT / "backend" / "supervisor.py", "streamnexa-supervisor.exe", "supervisor", "StreamNexa engine supervisor"),
-    (ROOT / "backend" / "taskctl.py", "streamnexa-taskctl.exe", "taskctl", "StreamNexa scheduled task controller"),
-    (ROOT / "build" / "target_check.py", "StreamNexa-Check.exe", "checker", "StreamNexa isolated Windows acceptance check"),
+    (ROOT / "backend" / "daemon.py", "streamnexa-engine.exe", "engine", "LiveSolis streaming engine"),
+    (ROOT / "backend" / "supervisor.py", "streamnexa-supervisor.exe", "supervisor", "LiveSolis engine supervisor"),
+    (ROOT / "backend" / "taskctl.py", "streamnexa-taskctl.exe", "taskctl", "LiveSolis scheduled task controller"),
+    (ROOT / "build" / "target_check.py", "LiveSolis-Check.exe", "checker", "LiveSolis isolated Windows acceptance check"),
 )
 
 
@@ -75,12 +75,12 @@ def build_target(source: Path, executable: str, destination_name: str, descripti
         f"--output-dir={NATIVE_ROOT}",
         f"--output-filename={executable}",
         "--windows-console-mode=force" if destination_name == "checker" else "--windows-console-mode=disable",
-        "--company-name=StreamNexa",
-        "--product-name=StreamNexa",
+        "--company-name=LiveSolis",
+        "--product-name=LiveSolis",
         f"--file-version={VERSION}.0",
         f"--product-version={VERSION}.0",
         f"--file-description={description}",
-        "--copyright=Copyright 2026 StreamNexa",
+        "--copyright=Copyright 2026 LiveSolis",
         f"--windows-icon-from-ico={ICON}",
         str(source),
     ]

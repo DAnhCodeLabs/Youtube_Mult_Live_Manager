@@ -65,7 +65,7 @@ def build_task_xml(supervisor: Path) -> str:
     # XML; Command cũng không cần bọc quote vì nội dung element giữ nguyên khoảng trắng.
     xml = f'''<?xml version="1.0" encoding="UTF-16"?>
 <Task version="{TASK_SCHEMA_VERSION}" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>StreamNexa resilient streaming engine</Description></RegistrationInfo>
+  <RegistrationInfo><Description>LiveSolis resilient streaming engine</Description></RegistrationInfo>
   <Principals>
     <Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal>
   </Principals>

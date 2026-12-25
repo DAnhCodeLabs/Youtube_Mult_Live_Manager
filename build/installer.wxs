@@ -1,41 +1,42 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
-  <Package Name="StreamNexa"
-           Manufacturer="StreamNexa"
+  <Package Name="LiveSolis"
+           Manufacturer="LiveSolis"
            Version="$(var.ProductVersion)"
            UpgradeCode="D03A6938-B5F8-4E02-A651-D706083854B0"
            Scope="perMachine"
            InstallerVersion="500"
            Compressed="yes">
     <!-- Per-machine x64 MSI: safe major upgrade, never a downgrade. -->
-    <MajorUpgrade DowngradeErrorMessage="A newer version of StreamNexa is already installed." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of LiveSolis is already installed." />
     <Launch Condition="VersionNT64 AND VersionNT64 &gt;= 603"
-            Message="StreamNexa requires Windows Server 2012 R2 Desktop Experience or Windows 10/11 x64." />
+            Message="LiveSolis requires Windows Server 2012 R2 Desktop Experience or Windows 10/11 x64." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
-    <SummaryInformation Description="StreamNexa V$(var.ProductVersion) enterprise livestream control plane" />
+    <SummaryInformation Description="LiveSolis V$(var.ProductVersion) enterprise livestream control plane" />
 
-    <Icon Id="StreamNexa.exe" SourceFile="$(sys.SOURCEFILEDIR)assets\streamnexa.ico" />
-    <Property Id="ARPPRODUCTICON" Value="StreamNexa.exe" />
+    <Icon Id="LiveSolis.exe" SourceFile="$(sys.SOURCEFILEDIR)assets\livesolis.ico" />
+    <Property Id="ARPPRODUCTICON" Value="LiveSolis.exe" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
+      <!-- Folder, data folder and registry key keep the first product name so that upgrades stay in place. -->
       <Directory Id="INSTALLFOLDER" Name="StreamNexa">
-        <Component Id="MainExecutable" Guid="3628D2C2-6E80-42B2-937F-8F911C158A5D">
-          <File Id="MainExecutableFile" Source="!(bindpath.Payload)\StreamNexa.exe" KeyPath="yes">
-            <Shortcut Id="StartMenuStreamNexa"
+        <Component Id="MainExecutable" Guid="BB5A32B4-B62D-48C8-8F7A-8E54EF43DA1F">
+          <File Id="MainExecutableFile" Source="!(bindpath.Payload)\LiveSolis.exe" KeyPath="yes">
+            <Shortcut Id="StartMenuLiveSolis"
                       Directory="ApplicationProgramsFolder"
-                      Name="StreamNexa"
-                      Description="Open StreamNexa"
+                      Name="LiveSolis"
+                      Description="Open LiveSolis"
                       Advertise="yes"
                       WorkingDirectory="INSTALLFOLDER"
-                      Icon="StreamNexa.exe" />
-            <Shortcut Id="DesktopStreamNexa"
+                      Icon="LiveSolis.exe" />
+            <Shortcut Id="DesktopLiveSolis"
                       Directory="DesktopFolder"
-                      Name="StreamNexa"
-                      Description="Open StreamNexa"
+                      Name="LiveSolis"
+                      Description="Open LiveSolis"
                       Advertise="yes"
                       WorkingDirectory="INSTALLFOLDER"
-                      Icon="StreamNexa.exe" />
+                      Icon="LiveSolis.exe" />
           </File>
           <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
         </Component>
@@ -57,7 +58,7 @@
     </StandardDirectory>
 
     <StandardDirectory Id="ProgramMenuFolder">
-      <Directory Id="ApplicationProgramsFolder" Name="StreamNexa" />
+      <Directory Id="ApplicationProgramsFolder" Name="LiveSolis" />
     </StandardDirectory>
 
     <StandardDirectory Id="DesktopFolder" />
@@ -87,9 +88,9 @@
       <Custom Action="UninstallEngineTask" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
 
-    <Feature Id="MainFeature" Title="StreamNexa" Level="1">
+    <Feature Id="MainFeature" Title="LiveSolis" Level="1">
       <Files Include="!(bindpath.Payload)\**" Directory="INSTALLFOLDER">
-        <Exclude Files="!(bindpath.Payload)\StreamNexa.exe" />
+        <Exclude Files="!(bindpath.Payload)\LiveSolis.exe" />
       </Files>
       <ComponentRef Id="MainExecutable" />
       <ComponentRef Id="DataDirectory" />

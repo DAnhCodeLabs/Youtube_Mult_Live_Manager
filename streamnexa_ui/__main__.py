@@ -14,7 +14,7 @@ from PySide2.QtGui import QFont, QIcon
 from PySide2.QtNetwork import QLocalServer, QLocalSocket
 from PySide2.QtWidgets import QApplication, QLineEdit, QMessageBox
 
-from .app import MainWindow
+from .app import BATCH, MainWindow
 from .bridge import EngineBridge
 from .client import EngineClient
 from .monitor import MachineWindow, place_beside
@@ -60,7 +60,7 @@ class SingleInstance:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="StreamNexa native Qt desktop")
+    parser = argparse.ArgumentParser(description="LiveSolis native Qt desktop")
     parser.add_argument("--project-root", type=Path)
     parser.add_argument("--data-root", type=Path)
     parser.add_argument("--port", type=int)
@@ -70,8 +70,8 @@ def main(argv: list[str] | None = None) -> int:
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv[:1])
-    app.setApplicationName("StreamNexa")
-    app.setOrganizationName("StreamNexa")
+    app.setApplicationName("LiveSolis")
+    app.setOrganizationName("LiveSolis")
     app.setStyle("Fusion")
     app.setFont(QFont("Segoe UI", 9))
     app.setStyleSheet(STYLE)
@@ -80,9 +80,7 @@ def main(argv: list[str] | None = None) -> int:
         confine_to_project(paths)
         if args.smoke_result and args.data_root is None:
             raise ValueError("Smoke mode requires an explicit isolated --data-root.")
-        icon = paths.project / ("resources/assets/streamnexa.ico" if paths.packaged else "build/assets/streamnexa.ico")
-        if icon.is_file():
-            app.setWindowIcon(QIcon(str(icon)))
+        app.setWindowIcon(QIcon(str(paths.icon())))
         bridge = EngineBridge(EngineClient(paths.data / "engine.token", port=paths.port))
         window = MainWindow(bridge, paths)
         machine = MachineWindow(paths, window.machine_lives, network=not args.smoke_result)
@@ -234,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
                         batch = window.batch
                         if not batch.loaded:
                             raise RuntimeError("Batch draft did not load")
-                        window.show_page(4)
+                        window.show_page(BATCH)
                         app.processEvents()
                         batch.type_into(0, 1, "Synthetic batch")
                         batch.type_into(0, 4, "Phát một lượt")
@@ -255,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
                         batch.select([0, 1])
                         batch.delete_rows()
                         window.show_page(0)
-                        for number in range(5):
+                        for number in range(window.pages.count()):
                             window.pages.setCurrentIndex(number)
                         window.pages.setCurrentIndex(0)
                     except Exception as exc:
@@ -281,7 +279,7 @@ def main(argv: list[str] | None = None) -> int:
             args.smoke_result.parent.mkdir(parents=True, exist_ok=True)
             args.smoke_result.write_text(json.dumps({"ok": False, "error": str(exc)}), encoding="utf-8")
         else:
-            QMessageBox.critical(None, "Không thể mở StreamNexa", str(exc))
+            QMessageBox.critical(None, "Không thể mở LiveSolis", str(exc))
         return 1
 
 

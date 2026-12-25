@@ -1,4 +1,4 @@
-"""Shared native widgets for the StreamNexa design system (Qt 5 Widgets only).
+"""Shared native widgets for the LiveSolis design system (Qt 5 Widgets only).
 
 Icons are painted with QPainter so no SVG/image plugin is needed in the
 packaged build. Choice controls deliberately expose the QComboBox/QCheckBox
@@ -416,28 +416,6 @@ class ChoiceCards(_Choices):
                 inner.addWidget(part)
             layout.addWidget(item, 1)
             self._register(item, data)
-
-
-class Chips(_Choices):
-    """Filter chips (log levels/categories) with optional counts."""
-    def __init__(self, options: Iterable[str]) -> None:
-        super().__init__()
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
-        self.titles = list(options)
-        for title in self.titles:
-            item = QPushButton(title)
-            item.setObjectName("chip")
-            layout.addWidget(item)
-            self._register(item, title)
-
-    def set_counts(self, counts: list[int]) -> None:
-        for (item, _data), title, count in zip(self.items, self.titles, counts):
-            item.setText(f"{title}  {count}")
-            # A chip never shrinks below its text: counts change while the page is hidden,
-            # and a squeezed row must not clip the label.
-            item.setMinimumWidth(item.sizeHint().width())
 
 
 # ---------------------------------------------------------------- tables

@@ -252,6 +252,12 @@ class MonitorTests(unittest.TestCase):
             APP.processEvents()
             self.assertEqual((window.history.isVisible(), window.height()), (False, small))
             self.assertGreaterEqual(window.screen.height(), window.screen.heightForWidth(window.screen.width()) if window.screen.hasHeightForWidth() else window.screen.sizeHint().height())
+            # The only way to the logs since the log page is gone: visible without unfolding anything.
+            self.assertTrue(window.folder_button.isVisible())
+            with patch("streamnexa_ui.monitor.QDesktopServices.openUrl") as opened:
+                window.folder_button.click()
+            self.assertEqual(Path(opened.call_args[0][0].toLocalFile()), window.paths.data / "logs")
+            self.assertTrue((window.paths.data / "logs").is_dir())
             window.monitor.log.error = "ổ đĩa đầy"
             window.refresh()
             self.assertIn("Không ghi được log", window.caption.text())

@@ -14,7 +14,7 @@ from PySide2.QtWidgets import QComboBox, QDialog, QLineEdit
 
 from streamnexa_ui import batch as batch_module
 from streamnexa_ui import sheet
-from streamnexa_ui.app import MainWindow, NAV_ORDER, PAGES
+from streamnexa_ui.app import BATCH, MainWindow, NAV_ORDER, PAGES
 from streamnexa_ui.batch import DURATION, KEY, MODE, NAME, START, STATE, VIDEO, FillTimesDialog, StartDialog, has_key, new_row
 from streamnexa_ui.dialogs import PlaylistDialog
 from streamnexa_ui.runtime import RuntimePaths
@@ -60,7 +60,7 @@ class BatchPageTests(unittest.TestCase):
         self.page = self.window.batch
         self.window.resize(1120, 680)
         self.window.show()
-        self.window.show_page(4)
+        self.window.show_page(BATCH)
         APP.processEvents()
         self.page.load({"rows": [], "defaults": {}, "state": {"revision": 0, "phase": "idle"}})
 

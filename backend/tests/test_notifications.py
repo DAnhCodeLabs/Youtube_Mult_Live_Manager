@@ -55,7 +55,7 @@ class NotificationFormattingTests(unittest.TestCase):
                 lines = notification.text.splitlines()  # type: ignore[union-attr]
                 self.assertIn("Livestream A", lines[0])
                 self.assertTrue(lines[0].split(" ", 1)[1].startswith("<b>"))
-                self.assertEqual(lines[-1], "<i>StreamNexa · VPS-01 · 10:11:12 25/08</i>")
+                self.assertEqual(lines[-1], "<i>LiveSolis · VPS-01 · 10:11:12 25/08</i>")
                 self.assertLessEqual(len(lines), 5)
                 assert_valid_html(self, notification.text)  # type: ignore[union-attr]
 
@@ -72,7 +72,7 @@ class NotificationFormattingTests(unittest.TestCase):
             text = format_lifecycle_notification({**self.payload("failed"), "errorClass": error_class}).text  # type: ignore[union-attr]
             self.assertIn(f"👉 {action}", text)
         unknown = format_lifecycle_notification({**self.payload("failed"), "errorClass": "SOMETHING"}).text  # type: ignore[union-attr]
-        self.assertIn("👉 Mở StreamNexa → Nhật ký", unknown)
+        self.assertIn("👉 Mở Thông số máy → Mở thư mục log", unknown)
         degraded = format_lifecycle_notification(self.payload("completed_degraded")).text  # type: ignore[union-attr]
         self.assertIn("👉 Kiểm tra video trên YouTube Studio", degraded)
 
@@ -125,7 +125,7 @@ class NotificationFormattingTests(unittest.TestCase):
         self.assertTrue(warning.text.startswith("⚠️ <b>Cảnh báo hệ thống</b>\nRAM cao"))  # type: ignore[union-attr]
         for text in (format_engine_restart("heartbeat <stale>"), format_connection_test()):
             assert_valid_html(self, text)
-            self.assertIn("StreamNexa · VPS-01", text.splitlines()[-1])
+            self.assertIn("LiveSolis · VPS-01", text.splitlines()[-1])
         self.assertIn("heartbeat &lt;stale&gt;", format_engine_restart("heartbeat <stale>"))
 
 

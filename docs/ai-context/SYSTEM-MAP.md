@@ -2,7 +2,7 @@
 
 ## Purpose and topology
 
-StreamNexa is a Windows native desktop control plane for scheduled, finite and 24/7 YouTube livestreams. Version 1.8.0 uses **PySide2 / Qt 5 Widgets only**; on top of the single-pass (`once`) mode it has playlists (several local videos per live, which can be fetched from Google Drive links while the list is edited) slow-ingest speed protection and batch scheduling, all owned by the engine; the machine window measures the host inside the UI process. The independent Python backend owns all business state and FFmpeg processes.
+LiveSolis is a Windows native desktop control plane for scheduled, finite and 24/7 YouTube livestreams. Version 1.8.0 uses **PySide2 / Qt 5 Widgets only**; on top of the single-pass (`once`) mode it has playlists (several local videos per live, which can be fetched from Google Drive links while the list is edited) slow-ingest speed protection and batch scheduling, all owned by the engine; the machine window measures the host inside the UI process. The independent Python backend owns all business state and FFmpeg processes.
 
 ```text
 run.bat -> dev.py (Python launcher; installs missing parts first)
@@ -38,9 +38,9 @@ The BAT is the sole requested shell entry and contains only bootstrap/launch for
 | Source | Private `.runtime/qt-python310/` CPython 3.10.11 + PySide2 5.15.2.1 | `.venv/Scripts/pythonw.exe` Python 3.12.10, venv built from the project-local `.runtime/backend-python312/` PSF runtime; independent windowless daemon | `data/` in the repository / 39767 (FFmpeg in `bin/`) |
 | Packaged x64 | Nuitka standalone Qt executable, no installed Python needed | Separate Nuitka engine/supervisor/taskctl | ProgramData StreamNexa / 39765 |
 
-`STREAMNEXA_DATA_ROOT` / `STREAMNEXA_ENGINE_PORT` and explicit UI CLI arguments provide isolated test overrides. Program files install under `C:\Program Files\StreamNexa`; mutable production data stays under `C:\ProgramData\StreamNexa`. One Qt package replaces both former Electron packages. It targets Server 2012 R2 and Windows 10/11 through Qt 5 and app-local UCRT, but build-host checks do not certify those OS installations.
+`STREAMNEXA_DATA_ROOT` / `STREAMNEXA_ENGINE_PORT` and explicit UI CLI arguments provide isolated test overrides. The visible name (window, Telegram, MSI, `LiveSolis.exe`) changed; install folder, ProgramData folder, registry key, task name, `streamnexa*` modules and engine files, environment variables, lock name and encryption labels keep the first product name, because changing them would orphan data, keys or the task (`test_packaging.py` pins them). Program files install under `C:\Program Files\StreamNexa`; mutable production data stays under `C:\ProgramData\StreamNexa`. One Qt package replaces both former Electron packages. It targets Server 2012 R2 and Windows 10/11 through Qt 5 and app-local UCRT, but build-host checks do not certify those OS installations.
 
-The packaged resource layout remains `resources/engine`, `resources/supervisor`, `resources/taskctl`, `resources/bin` and `resources/assets`, so backend path resolution and task actions are unchanged. The additional `resources/checker/StreamNexa-Check.exe` runs explicit isolated acceptance checks with temporary data/ports and writes a diagnostic JSON; it is not an application service. The source task remains checkout-namespaced; packaged task remains StreamNexaEngine with action-ownership checks.
+The packaged resource layout remains `resources/engine`, `resources/supervisor`, `resources/taskctl`, `resources/bin` and `resources/assets`, so backend path resolution and task actions are unchanged. The additional `resources/checker/LiveSolis-Check.exe` runs explicit isolated acceptance checks with temporary data/ports and writes a diagnostic JSON; it is not an application service. The source task remains checkout-namespaced; packaged task remains StreamNexaEngine with action-ownership checks.
 
 ## Trust and compatibility boundaries
 

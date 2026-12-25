@@ -14,7 +14,7 @@ goto launch
 
 :setup
 echo.
-echo StreamNexa: installing what this machine is missing (about 300 MB, a few minutes).
+echo LiveSolis: installing what this machine is missing (about 300 MB, a few minutes).
 echo Keep this window open. If the network drops, open run.bat again to continue.
 echo.
 if not exist ".runtime" mkdir ".runtime"
@@ -98,7 +98,7 @@ exit /b 1
 
 :failed
 echo.
-echo StreamNexa could not prepare or start its project-local runtime.
+echo LiveSolis could not prepare or start its project-local runtime.
 echo Check the network, free disk space (2 GB) and pending Windows updates, then open run.bat again.
 
 :stop

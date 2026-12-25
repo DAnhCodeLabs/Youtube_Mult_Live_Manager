@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import base64
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -23,6 +24,21 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PackagingRuntimeTests(unittest.TestCase):
+    def test_new_product_name_keeps_the_identifiers_that_existing_data_depends_on(self):
+        # LiveSolis was StreamNexa: a changed label here would make saved keys, tokens, data or the task unreachable.
+        from backend import secret_box, supervisor, taskctl, telegram
+        from streamnexa_ui import runtime
+        self.assertEqual(secret_box.STREAM_KEY_ENTROPY, b"StreamNexa.StreamKey.V1")
+        self.assertEqual(telegram.DPAPI_ENTROPY, b"StreamNexa.Telegram.Settings.V1")
+        self.assertEqual({supervisor.PRODUCT_DATA_DIRECTORY, runtime.PRODUCT_DATA_DIRECTORY}, {"StreamNexa"})
+        self.assertEqual(taskctl.TASK_NAME, "StreamNexaEngine")
+        installer = (ROOT / "build/installer.wxs").read_text(encoding="utf-8")
+        for kept in ('Id="INSTALLFOLDER" Name="StreamNexa"', 'Id="COMPANYDATADIR" Name="StreamNexa"',
+                     "D03A6938-B5F8-4E02-A651-D706083854B0", '<Package Name="LiveSolis"'):
+            self.assertIn(kept, installer)
+        for asset in re.findall(r"assets.(\w+\.ico)", installer):
+            self.assertTrue((ROOT / "build/assets" / asset).is_file(), asset)
+
     def test_msi_version_and_upgrade_contract_are_release_safe(self) -> None:
         # Version phải tăng sau V1.2.0, đồng bộ với package.json; WiX giữ UpgradeCode và
         # MajorUpgrade để double-click nâng cấp. Không khóa cứng patch khi phát hành hotfix.

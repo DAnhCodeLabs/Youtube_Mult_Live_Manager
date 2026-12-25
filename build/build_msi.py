@@ -22,14 +22,14 @@ def find_wix() -> Path:
 
 def main() -> None:
     version = get_version()
-    package = ROOT / "artifacts/package-qt/StreamNexa"
+    package = ROOT / "artifacts/package-qt/LiveSolis"
     destination = ROOT / "artifacts/installer"
     wix = find_wix()
     environment = local_environment()
     # Extensions go to a project-local .wix folder (no --global user profile state).
     workspace = CACHE_ROOT / "wix"
     workspace.mkdir(parents=True, exist_ok=True)
-    for relative in ("StreamNexa.exe", "resources/engine/streamnexa-engine.exe",
+    for relative in ("LiveSolis.exe", "resources/engine/streamnexa-engine.exe",
                      "resources/supervisor/streamnexa-supervisor.exe", "resources/taskctl/streamnexa-taskctl.exe"):
         if not (package / relative).is_file():
             raise RuntimeError(f"Missing MSI payload: {relative}")
@@ -38,7 +38,7 @@ def main() -> None:
             if not (directory / name).is_file():
                 raise RuntimeError(f"Missing UCRT: {directory / name}")
     destination.mkdir(parents=True, exist_ok=True)
-    output = destination / f"StreamNexa-V{version}-Qt-x64.msi"
+    output = destination / f"LiveSolis-V{version}-Qt-x64.msi"
     for extension in ("Util", "UI"):
         subprocess.run([str(wix), "extension", "add", f"WixToolset.{extension}.wixext/{WIX_VERSION}"],
                        check=True, cwd=workspace, env=environment)

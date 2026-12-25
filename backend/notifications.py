@@ -4,7 +4,7 @@ Layout contract, identical for every message:
     <icon> <b>Status</b> · Livestream name      <- readable from the notification preview
     Label: <b>value</b>                          <- one or two facts, no more
     👉 Next step                                 <- only when the operator must act
-    <i>StreamNexa · host · HH:MM:SS dd/mm</i>    <- where and when, always last
+    <i>LiveSolis · host · HH:MM:SS dd/mm</i>    <- where and when, always last
 
 Every dynamic value is HTML-escaped; no message carries a stream key, token,
 chat id or file path.
@@ -74,9 +74,9 @@ ACTIONS = {
     "NETWORK_CONNECTION_RESET": "Kiểm tra mạng máy chủ",
     "NETWORK_TIMEOUT": "Kiểm tra mạng và băng thông upload",
     "NETWORK_UNREACHABLE": "Kiểm tra mạng, tường lửa và DNS của máy chủ",
-    "PROCESS_START_FAILED": "Mở StreamNexa → Nhật ký để xem chi tiết",
+    "PROCESS_START_FAILED": "Mở Thông số máy → Mở thư mục log để xem chi tiết",
 }
-DEFAULT_ACTION = "Mở StreamNexa → Nhật ký để xem chi tiết"
+DEFAULT_ACTION = "Mở Thông số máy → Mở thư mục log để xem chi tiết"
 
 
 def _host() -> str:
@@ -154,7 +154,7 @@ def _compose(icon: str, title: str, subject: str, facts: list[str], action: str 
     if action:
         lines.append(f"👉 {action}")
     stamp = (_parse(at) or datetime.now()).strftime("%H:%M:%S %d/%m")
-    lines.append(f"<i>StreamNexa · {escape(_host())} · {stamp}</i>")
+    lines.append(f"<i>LiveSolis · {escape(_host())} · {stamp}</i>")
     return "\n".join(lines)
 
 

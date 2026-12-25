@@ -1,6 +1,6 @@
 """Native Widgets theme (Qt 5 QSS): no browser, QML, animation or web assets.
 
-Tokens mirror the approved StreamNexa 2.0 design system so every page shares
+Tokens mirror the approved LiveSolis 2.0 design system so every page shares
 one palette, type scale (Segoe UI) and 36 px control height.
 """
 
@@ -94,8 +94,6 @@ QPushButton[role='primary']:disabled, QPushButton[role='start']:disabled, QPushB
 QPushButton[size='small'] {{ min-height: 28px; max-height: 28px; padding: 0 10px; }}
 QPushButton#iconButton {{ padding: 0; min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px;
     border: none; background: {GROUND}; color: {SUBTLE}; font-size: 18px; }}
-QPushButton#chip {{ border-radius: 16px; min-height: 30px; max-height: 30px; padding: 0 14px; }}
-QPushButton#chip:checked {{ background: {NAVY}; border-color: {NAVY}; color: white; }}
 QPushButton#segment {{ border: none; background: transparent; color: {SUBTLE}; border-radius: 6px;
     min-height: 30px; max-height: 30px; padding: 0 14px; }}
 QPushButton#segment:checked {{ background: {SURFACE}; color: {TEXT}; }}

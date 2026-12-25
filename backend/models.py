@@ -511,4 +511,4 @@ def validate_config(
     # Mọi request đã được normalize Copy-only; giữ field mode/bitrate chỉ để tương thích dữ liệu và
     # renderer V1.x.
     if config.mode != "Copy":
-        raise ValidationError("MODE_INVALID", "StreamNexa chỉ hỗ trợ Siêu nhẹ: Copy video H.264/H.265 và chuẩn hóa audio AAC.")
+        raise ValidationError("MODE_INVALID", "LiveSolis chỉ hỗ trợ Siêu nhẹ: Copy video H.264/H.265 và chuẩn hóa audio AAC.")

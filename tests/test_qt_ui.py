@@ -473,18 +473,46 @@ class QtInterfaceTests(unittest.TestCase):
         facts = {name.text(): value.text() for name, value in self.window.detail_rows if not name.isHidden()}
         self.assertEqual(facts["Phục hồi"], "2 lần · server dự phòng")
 
-    def test_logs_are_bounded_and_filterable(self):
+    def test_events_are_bounded_and_engine_errors_reach_the_banner(self):
         for index in range(1100):
-            self.window.append_log({"message": f"Synthetic {index}", "level": "ERROR" if index % 2 else "INFO"})
+            self.window.append_log({"message": f"Synthetic {index}", "level": "INFO"})
         self.assertEqual(len(self.window.logs), 1000)
-        self.window.log_filter.setCurrentIndex(1)
-        self.window.render_logs()
-        shown = [row["cells"][3] for row in self.window.log_model.rows]
-        self.assertNotIn("Synthetic 1098", shown)
-        self.assertEqual(shown[0], "Synthetic 1099")  # newest first
-        self.window.log_search.setText("Synthetic 1001")
-        self.window.render_logs()
-        self.assertEqual([row["cells"][3] for row in self.window.log_model.rows], ["Synthetic 1001"])
+        for payload in ({"message": "Live A: phát chậm", "level": "WARN"},
+                        {"message": "Live A: ffmpeg detail", "level": "ERROR", "category": "technical"}):
+            self.window.handle_event("log", payload)
+            self.assertTrue(self.window.error_banner.isHidden())
+        # There is no log page any more: what needs the operator must be visible on every page.
+        self.window.handle_event("log", {"message": "Live A: lỗi không thể tự phục hồi", "level": "ERROR", "category": "lifecycle"})
+        self.assertFalse(self.window.error_banner.isHidden())
+        self.assertIn("Live A: lỗi không thể tự phục hồi", self.window.error_banner.text())
+        self.assertEqual(sum("không thể tự phục hồi" in entry["message"] for entry in self.window.logs), 1)
+        self.window.handle_event("download-error", {"message": "Tải hỏng"})
+        self.assertEqual(self.window.error_banner.text(), "Tải hỏng")
+
+    def test_product_name_and_logo(self):
+        from PySide2.QtGui import QIcon, QImage
+        self.assertEqual(self.window.windowTitle(), "LiveSolis · Livestream Manager")
+        sizes = {size.width() for size in QIcon(str(self.window.paths.icon())).availableSizes()}
+        self.assertEqual(sizes, {16, 20, 24, 32, 40, 48, 64, 128, 256})
+        self.assertGreaterEqual(self.window.brand_mark.pixmap().width(), 40)
+        self.assertTrue(self.window.brand_mark.pixmap().hasAlpha())  # it sits on the dark sidebar
+        for size in sorted(sizes):
+            image = QIcon(str(self.window.paths.icon())).pixmap(size, size).toImage().convertToFormat(QImage.Format_ARGB32)
+            corner, centre = image.pixelColor(0, size - 1), image.pixelColor(size // 2, size // 2)
+            self.assertEqual(corner.alpha(), 0, size)
+            self.assertGreater(centre.red(), centre.blue() + 80, size)  # the sun-coloured play mark
+        packaged = RuntimePaths(Path("C:/x"), Path("C:/d"), 39765, True)
+        self.assertEqual(packaged.icon().as_posix(), "C:/x/resources/assets/livesolis.ico")
+
+    def test_there_is_no_log_page_and_every_page_opens_its_own_content(self):
+        from streamnexa_ui.app import BATCH, NAV_ORDER, PAGES, TELEGRAM, VIDEOS
+        self.assertEqual([title for title, _hint, _icon in PAGES], ["Livestream", "Kho video", "Telegram", "Lên lịch hàng loạt"])
+        self.assertEqual(sorted(NAV_ORDER), list(range(self.window.pages.count())))
+        self.assertEqual(self.window.pages.count(), self.window.header_actions.count())
+        for number, widget in ((VIDEOS, self.window.video_table), (TELEGRAM, self.window.telegram_token), (BATCH, self.window.batch.table)):
+            self.window.nav_buttons[number].click()
+            self.assertTrue(self.window.pages.currentWidget().isAncestorOf(widget))
+            self.assertEqual(self.window.title.text(), PAGES[number][0])
 
     def test_compact_layout_and_screenshot_use_actual_widgets(self):
         self.window.resize(900, 560)
@@ -958,23 +986,8 @@ class QtInterfaceTests(unittest.TestCase):
         self.assertEqual(seen, [2, 1])
         self.assertEqual(cards.currentData(), "y")
 
-    def test_log_filter_chips_keep_full_labels_at_minimum_window(self):
-        self.window.resize(1120, 680)
-        self.window.show()
-        for index in range(30):
-            self.window.append_log({"message": f"Synthetic {index}", "level": "WARN" if index % 3 else "INFO"})
-        self.window.show_page(2)
-        self.window.render_logs()
-        APP.processEvents()
-        chips = [item for item, _data in self.window.log_filter.items]
-        for chip in chips:
-            self.assertGreaterEqual(chip.width(), chip.sizeHint().width(), chip.text())
-        for left, right in zip(chips, chips[1:]):
-            self.assertLessEqual(left.geometry().right(), right.geometry().left(), (left.text(), right.text()))
-        self.assertLessEqual(self.window.log_filter.geometry().right(), self.window.log_search.geometry().left())
 
-
-PAGES_DEBUG = ("Livestream", "Kho video", "Nhật ký", "Telegram")
+PAGES_DEBUG = ("Livestream", "Kho video", "Telegram", "Lên lịch hàng loạt")
 
 
 class BridgeTests(unittest.TestCase):

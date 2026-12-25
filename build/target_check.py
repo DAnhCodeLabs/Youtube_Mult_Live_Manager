@@ -72,9 +72,9 @@ def main() -> int:
     parser.add_argument("--installed", action="store_true")
     parser.add_argument("--noninteractive", action="store_true")
     args = parser.parse_args()
-    print("StreamNexa Windows check: isolated data only; production live sessions are not controlled.")
+    print("LiveSolis Windows check: isolated data only; production live sessions are not controlled.")
     report = check(args.package.resolve(), args.installed)
-    destination = args.report or Path.home() / "Desktop" / ("StreamNexa-check-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".json")
+    destination = args.report or Path.home() / "Desktop" / ("LiveSolis-check-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".json")
     if not destination.parent.is_dir():
         destination = Path(tempfile.gettempdir()) / destination.name
     destination.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

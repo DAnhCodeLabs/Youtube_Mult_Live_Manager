@@ -1,1 +1,1 @@
-"""StreamNexa streaming engine package."""
+"""LiveSolis streaming engine package."""

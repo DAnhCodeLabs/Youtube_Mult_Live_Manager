@@ -1,1 +1,1 @@
-"""Native Qt desktop adapter for the independent StreamNexa engine."""
+"""Native Qt desktop adapter for the independent LiveSolis engine."""

@@ -13,6 +13,9 @@ from pathlib import Path
 from .client import EngineClientError
 
 
+# The product is called LiveSolis since 1.8.0. Data folder, task name, module and engine file names and the
+# encryption labels keep the old name: changing them would orphan keys, schedules and settings.
+PRODUCT_DATA_DIRECTORY = "StreamNexa"
 DEV_DATA_DIR = "data"
 DEV_BIN_DIR = "bin"
 
@@ -32,12 +35,15 @@ class RuntimePaths:
         root = (project or (executable_root if packaged else Path(__file__).resolve().parents[1])).resolve()
         override = os.environ.get("STREAMNEXA_DATA_ROOT")
         # Development mirrors the packaged layout: mutable data in <project>/data, FFmpeg in <project>/bin.
-        default_data = Path(os.environ.get("ProgramData", "C:/ProgramData")) / "StreamNexa" if packaged else root / DEV_DATA_DIR
+        default_data = Path(os.environ.get("ProgramData", "C:/ProgramData")) / PRODUCT_DATA_DIRECTORY if packaged else root / DEV_DATA_DIR
         data_root = (data or (Path(override) if override else default_data)).resolve()
         number = port if port is not None else int(os.environ.get("STREAMNEXA_ENGINE_PORT", "39765" if packaged else "39767"))
         if not 1024 <= number <= 65535:
             raise ValueError("Cổng Engine phải nằm trong khoảng 1024–65535.")
         return cls(root, data_root, number, packaged)
+
+    def icon(self) -> Path:
+        return self.project / ("resources/assets" if self.packaged else "build/assets") / "livesolis.ico"
 
     def version(self) -> str:
         if self.packaged:

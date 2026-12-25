@@ -505,7 +505,7 @@ def build_ffmpeg_args(
     if not plan.video_copy or plan.audio_copy or plan.add_silent_audio:
         raise MediaProbeError(
             "SUPER_LIGHT_PLAN_REQUIRED",
-            "StreamNexa chỉ cho phép Copy video và chuẩn hóa audio AAC.",
+            "LiveSolis chỉ cho phép Copy video và chuẩn hóa audio AAC.",
         )
     args.extend([
         "-c:v", "copy",

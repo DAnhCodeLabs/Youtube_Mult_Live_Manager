@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from PySide2.QtCore import QSize, QTimer, Qt, QUrl
-from PySide2.QtGui import QDesktopServices, QKeySequence
+from PySide2.QtGui import QDesktopServices, QIcon, QKeySequence
 from PySide2.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QMainWindow, QPushButton, QShortcut, QSizePolicy, QStackedWidget,
                                QVBoxLayout, QWidget)
@@ -23,7 +23,7 @@ from html import escape
 
 from PySide2.QtGui import QFontMetrics
 
-from .widgets import (Chips, ask, DataTable, ElidedLabel, KpiCard, Meter, Pill, SearchField, button, card, divider, icon,
+from .widgets import (ask, DataTable, ElidedLabel, KpiCard, Meter, Pill, SearchField, button, card, divider, icon,
                       label, nav_icon, restyle)
 
 
@@ -38,10 +38,6 @@ STARTABLE = {"Ready", "Stopped"}
 STOPPABLE = {"Live", "Waiting", "Retrying", "Finalizing"}
 STREAMING = {"Live", "Retrying", "Finalizing"}
 PAGE_SIZE = 8
-LOG_FILTERS = ["Tất cả", "Cảnh báo && lỗi", "Vận hành", "Tải video", "Kỹ thuật"]
-LOG_LEVELS = {"ERROR": ("LỖI", "error"), "WARN": ("CẢNH BÁO", "warn"), "INFO": ("THÔNG TIN", "neutral")}
-LOG_CATEGORIES = {"operations": "Vận hành", "downloads": "Tải video", "technical": "Kỹ thuật", "lifecycle": "Vận hành",
-                  "speed": "Vận hành"}
 TELEGRAM_EVENTS = (
     ("Đã xếp lịch", "Khi lưu và kích hoạt lịch", "info"), ("Đang phát trực tiếp", "Live đã lên YouTube", "live"),
     ("Mất kết nối", "Lần thử 1, 3, 5, rồi mỗi 10 lần", "warn"), ("Đã phục hồi", "Phát tiếp phần còn thiếu", "live"),
@@ -52,10 +48,10 @@ TELEGRAM_TOKEN = re.compile(r"^\d{5,20}:[A-Za-z0-9_-]{30,100}$")
 TELEGRAM_POLL_SECONDS = 120
 PAGES = (("Livestream", "Lịch phát, trạng thái và điều khiển trên một màn hình", "live"),
          ("Kho video", "Video trên máy và tải từ Google Drive", "video"),
-         ("Nhật ký", "Sự kiện vận hành; khóa luồng luôn được che", "list"),
          ("Telegram", "Cảnh báo vận hành qua bot Telegram do engine gửi", "send"),
          ("Lên lịch hàng loạt", "Mỗi dòng là một live; tự kiểm tra và tự lưu nháp", "grid"))
-NAV_ORDER = (0, 4, 1, 2, 3)
+DASHBOARD, VIDEOS, TELEGRAM, BATCH = range(4)
+NAV_ORDER = (DASHBOARD, BATCH, VIDEOS, TELEGRAM)
 
 
 def format_bytes(value: int | float) -> str:
@@ -104,19 +100,18 @@ class MainWindow(QMainWindow):
         self.videos: list[dict] = []
         self.disk: dict = {}
         self.logs: deque[dict] = deque(maxlen=1000)
-        self.stream_page = self.video_page = self.log_page = 0
-        self.page_sizes = {"stream": PAGE_SIZE, "video": PAGE_SIZE, "log": 12}
+        self.stream_page = self.video_page = 0
+        self.page_sizes = {"stream": PAGE_SIZE, "video": PAGE_SIZE}
         self.revisions = {"state": 0, "drive-job-state": 0}
         self.pending: set[str] = set()
         self.dialogs: set[QWidget] = set()
         self.bulk: dict[str, dict] = {}
-        self.logs_dirty = False
         self.telegram: dict = {}
         self.upload_capacity: float | None = None
         self.speed_guard = "auto"
         self.lookup_generation = 0
         self.lookup_deadline = 0.0
-        self.setWindowTitle("StreamNexa · Livestream Manager")
+        self.setWindowTitle("LiveSolis · Livestream Manager")
         self.setMinimumSize(1120, 680)
         self.resize(1280, 760)
         self._shell()
@@ -124,9 +119,6 @@ class MainWindow(QMainWindow):
         self.tick = QTimer(self)
         self.tick.timeout.connect(self.render_clock)
         self.tick.start(1000)
-        self.log_tick = QTimer(self)
-        self.log_tick.timeout.connect(self.render_logs)
-        self.log_tick.start(200)
         # Paste a bot token and the chat is found and filled in by itself.
         self.lookup_debounce = QTimer(self)
         self.lookup_debounce.setSingleShot(True)
@@ -168,7 +160,7 @@ class MainWindow(QMainWindow):
         self.error_banner.hide()
         body.addWidget(self.error_banner)
         self.pages = QStackedWidget()
-        for page, actions in (self._dashboard(), self._videos(), self._logs(), self._telegram(), self._batch()):
+        for page, actions in (self._dashboard(), self._videos(), self._telegram(), self._batch()):
             self.pages.addWidget(page)
             self.header_actions.addWidget(actions)
         body.addWidget(self.pages, 1)
@@ -191,14 +183,14 @@ class MainWindow(QMainWindow):
         brand.setContentsMargins(6, 0, 0, 0)
         brand.setSpacing(10)
         mark = QLabel()
-        mark.setFixedSize(32, 32)
+        mark.setFixedSize(40, 40)
         mark.setAlignment(Qt.AlignCenter)
-        mark.setStyleSheet("background: #1F5FD1; border-radius: 8px;")
-        mark.setPixmap(icon("play", "#FFFFFF", 16).pixmap(16, 16))
+        mark.setPixmap(QIcon(str(self.paths.icon())).pixmap(40, 40))
+        self.brand_mark = mark
         brand.addWidget(mark)
         names = QVBoxLayout()
         names.setSpacing(0)
-        names.addWidget(label("StreamNexa", "brand"))
+        names.addWidget(label("LiveSolis", "brand"))
         names.addWidget(label("LIVE CONTROL", "brandHint"))
         brand.addLayout(names, 1)
         nav.addLayout(brand)
@@ -533,28 +525,6 @@ class MainWindow(QMainWindow):
         return page, self._actions(self.video_search, button("Làm mới", self.refresh_videos),
                                    button("Mở thư mục", self.open_video_folder), self.delete_video_button)
 
-    # ------------------------------------------------------------------- logs
-    def _logs(self) -> tuple[QWidget, QWidget]:
-        page, layout = self._page()
-        filters = QHBoxLayout()
-        filters.setSpacing(8)
-        self.log_filter = Chips(LOG_FILTERS)
-        self.log_filter.currentIndexChanged.connect(self.filter_logs)
-        filters.addWidget(self.log_filter)
-        filters.addStretch(1)
-        # 260 px keeps the five full-width chips and the search on one row at the minimum window size.
-        self.log_search = SearchField("Tìm trong nhật ký…", 260)
-        self.log_search.textChanged.connect(self.filter_logs)
-        filters.addWidget(self.log_search)
-        layout.addLayout(filters)
-        self.log_table = DataTable(["Thời gian", "Mức", "Nhóm", "Nội dung"], [10, 14, 11, 65], row_height=40)
-        self.log_model = self.log_table.rows_model
-        self.log_table.capacityChanged.connect(lambda rows: self.set_page_size("log", rows))
-        table_card, self.log_count, self.log_position = self._table_card(
-            self.log_table, self.change_log_page, "Mới nhất ở trên · giữ 1.000 dòng của phiên giao diện · nhật ký đầy đủ do engine lưu")
-        layout.addWidget(table_card, 1)
-        return page, self._actions(button("Mở thư mục log", self.open_log_folder), button("Xóa hiển thị", self.clear_logs))
-
     # --------------------------------------------------------------- telegram
     def _telegram(self) -> tuple[QWidget, QWidget]:
         page, layout = self._page()
@@ -731,11 +701,11 @@ class MainWindow(QMainWindow):
             item.setChecked(index == number)
         self.nav_badge.setProperty("active", "true" if number == 0 else "false")
         restyle(self.nav_badge)
-        if number == 4:
+        if number == BATCH:
             self.batch.table.setFocus()
-        if self.online and number == 1:
+        if self.online and number == VIDEOS:
             self.refresh_videos()
-        elif self.online and number == 3:
+        elif self.online and number == TELEGRAM:
             self.refresh_telegram()
 
     def _batch(self) -> tuple[QWidget, QWidget]:
@@ -758,7 +728,7 @@ class MainWindow(QMainWindow):
         if self.page_sizes.get(kind) == rows:
             return
         self.page_sizes[kind] = rows
-        {"stream": self.render_streams, "video": self.render_videos, "log": self.mark_logs_dirty}[kind]()
+        {"stream": self.render_streams, "video": self.render_videos}[kind]()
 
     # ---------------------------------------------------------------- request
     def request(self, command: str, params: dict | None = None, *, success: Callable | None = None,
@@ -830,10 +800,12 @@ class MainWindow(QMainWindow):
             self.batch.offline()
         elif event == "log":
             self.append_log(payload)
+            if payload.get("level") == "ERROR" and payload.get("category") != "technical":
+                self.show_error(payload.get("message"), record=False)
         elif event == "download-complete":
             self.refresh_videos()
         elif event == "download-error":
-            self.append_log({"level": "ERROR", "category": "downloads", "message": payload.get("message") or "Tải video thất bại."})
+            self.show_error(payload.get("message") or "Tải video thất bại.")
         self.update_actions()
 
     def refresh_all(self) -> None:
@@ -1349,9 +1321,6 @@ class MainWindow(QMainWindow):
     def open_video_folder(self) -> None:
         self.open_folder(self.paths.data / "videos")
 
-    def open_log_folder(self) -> None:
-        self.open_folder(self.paths.data / "logs")
-
     def open_folder(self, folder: Path) -> None:
         try:
             folder.mkdir(parents=True, exist_ok=True)
@@ -1365,64 +1334,19 @@ class MainWindow(QMainWindow):
         if row and row["item"].get("deletable") and self.confirm("Xóa video vĩnh viễn", f"Xóa file “{row['item'].get('name')}”? Không thể hoàn tác."):
             self.request("delete-video", {"path": row["item"]["path"]}, success=lambda _result: self.refresh_videos())
 
-    # ------------------------------------------------------------------ logs
+    # ---------------------------------------------------------------- events
     def append_log(self, payload: dict) -> None:
         # Engine already redacts keys; never log request params or configuration.
         self.logs.append({"timestamp": payload.get("timestamp") or datetime.now().strftime("%H:%M:%S"),
                           "level": payload.get("level", "INFO"), "category": payload.get("category", "operations"),
                           "message": str(payload.get("message") or "")[:4000]})
-        self.logs_dirty = True
 
-    def show_error(self, reason: object) -> None:
+    def show_error(self, reason: object, *, record: bool = True) -> None:
         text = str(reason) or "Yêu cầu không thành công."
         self.error_banner.setText(text[:600])
         self.error_banner.show()
-        self.append_log({"level": "ERROR", "category": "operations", "message": text})
-
-    def mark_logs_dirty(self, *_args) -> None:
-        self.logs_dirty = True
-
-    def filter_logs(self, *_args) -> None:
-        self.log_page = 0
-        self.logs_dirty = True
-
-    def change_log_page(self, delta: int) -> None:
-        self.log_page += delta
-        self.logs_dirty = True
-        self.render_logs()
-
-    @staticmethod
-    def log_matches(entry: dict, choice: int) -> bool:
-        category = LOG_CATEGORIES.get(entry["category"], "Vận hành")
-        return (choice == 0 or (choice == 1 and entry["level"] in {"WARN", "ERROR"})
-                or (choice > 1 and category == LOG_FILTERS[choice]))
-
-    def render_logs(self) -> None:
-        if not self.logs_dirty:
-            return
-        self.logs_dirty = False
-        choice = self.log_filter.currentIndex()
-        query = self.log_search.text().strip().casefold()
-        self.log_filter.set_counts([sum(self.log_matches(entry, index) for entry in self.logs) for index in range(len(LOG_FILTERS))])
-        rows = []
-        for position, entry in enumerate(reversed(self.logs)):
-            if not self.log_matches(entry, choice) or (query and query not in entry["message"].casefold()):
-                continue
-            level, tone = LOG_LEVELS.get(entry["level"], (entry["level"], "neutral"))
-            timestamp = str(entry["timestamp"])
-            short = timestamp[11:19] if len(timestamp) >= 19 and timestamp[10] in "T " else timestamp[-8:]
-            category = LOG_CATEGORIES.get(entry["category"], "Vận hành")
-            rows.append({"key": f"log:{len(self.logs) - position}:{timestamp}", "item": entry, "strong": False,
-                         "cells": [short, level, category, entry["message"]], "pill": {1: tone}, "mono": (0,),
-                         "tone": {0: "muted", 2: "muted"}, "tooltips": [timestamp, level, category, entry["message"]]})
-        size = self.page_sizes["log"]
-        visible, self.log_page, pages = paginate(rows, self.log_page, size)
-        self.log_model.replace(visible)
-        self.log_position.setText(f"{self.log_page + 1} / {pages}")
-
-    def clear_logs(self) -> None:
-        self.logs.clear()
-        self.logs_dirty = True
+        if record:
+            self.append_log({"level": "ERROR", "category": "operations", "message": text})
 
     # -------------------------------------------------------------- telegram
     def refresh_telegram(self) -> None:
@@ -1561,7 +1485,6 @@ class MainWindow(QMainWindow):
         self.batch.shutdown()  # sends the last edit while requests are still accepted
         self.closing = True
         self.tick.stop()
-        self.log_tick.stop()
         self.lookup_debounce.stop()
         self.lookup_poll.stop()
         self.telegram_token.clear()

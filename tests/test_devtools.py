@@ -80,11 +80,11 @@ class PythonOperationsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "fixture.msi";path.write_bytes(b"fixture payload")
             path.with_suffix(".msi.sha256").write_text(hashlib.sha256(path.read_bytes()).hexdigest(), encoding="utf-8")
-            with patch("build.test_artifact.msi_property", side_effect=["1.5.1", "StreamNexa"]): check_msi(path, "1.5.1")
+            with patch("build.test_artifact.msi_property", side_effect=["1.5.1", "LiveSolis"]): check_msi(path, "1.5.1")
             with patch("build.test_artifact.msi_property", return_value="old"):
                 with self.assertRaises(RuntimeError): check_msi(path, "1.5.1")
             path.write_bytes(b"modified payload")
-            with patch("build.test_artifact.msi_property", side_effect=["1.5.1", "StreamNexa"]):
+            with patch("build.test_artifact.msi_property", side_effect=["1.5.1", "LiveSolis"]):
                 with self.assertRaises(RuntimeError): check_msi(path, "1.5.1")
 
     def test_native_runtime_inventory_needs_no_shell(self):

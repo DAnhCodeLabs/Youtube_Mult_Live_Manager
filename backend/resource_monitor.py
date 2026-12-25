@@ -148,7 +148,7 @@ class ResourceMonitorMixin:
             await self._set_resource_alert(
                 "ổ C thấp",
                 result.free_bytes < DISK_WARNING_BYTES,
-                f"Ổ lưu dữ liệu StreamNexa chỉ còn {result.free_bytes // MIB} MB; "
+                f"Ổ lưu dữ liệu LiveSolis chỉ còn {result.free_bytes // MIB} MB; "
                 "đã chặn log kỹ thuật/download mới để bảo vệ livestream.",
                 level="ERROR" if result.free_bytes < DISK_EMERGENCY_BYTES else "WARN",
             )

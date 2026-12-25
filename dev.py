@@ -129,7 +129,7 @@ def setup_lock():
         try:
             msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
-            raise RuntimeError("Another StreamNexa setup window is still installing. Wait for it to finish.") from None
+            raise RuntimeError("Another LiveSolis setup window is still installing. Wait for it to finish.") from None
         try:
             yield
         finally:
@@ -336,11 +336,11 @@ def main() -> int:
             return 0
         result = launch(remainder)
         if result:
-            raise RuntimeError(f"StreamNexa exited with code {result}. Run .venv\\Scripts\\python.exe manage.py run for diagnostics.")
+            raise RuntimeError(f"LiveSolis exited with code {result}. Run .venv\\Scripts\\python.exe manage.py run for diagnostics.")
         return result
     except Exception as exc:
         if args.command == "launch" and os.name == "nt":
-            ctypes.windll.user32.MessageBoxW(None, str(exc), "StreamNexa", 0x10)
+            ctypes.windll.user32.MessageBoxW(None, str(exc), "LiveSolis", 0x10)
         else:
             print(f"SETUP_FAILED: {exc}", file=sys.stderr)
         return 1

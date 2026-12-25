@@ -1,4 +1,4 @@
-"""Native Windows ACL hardening for sensitive StreamNexa data files.
+"""Native Windows ACL hardening for sensitive LiveSolis data files.
 
 Sensitive files (stream configuration with stream keys, Drive jobs, recovery
 journal, calibration and Telegram settings) receive a *protected* DACL:

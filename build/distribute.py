@@ -10,7 +10,7 @@ from build.metadata import ROOT, get_version
 
 def write_guide(package: Path) -> None:
     version = get_version()
-    (package / "KIEM-THU-WINDOWS.txt").write_text(f'''StreamNexa {version} x64 - Windows acceptance candidate
+    (package / "KIEM-THU-WINDOWS.txt").write_text(f'''LiveSolis {version} x64 - Windows acceptance candidate
 ====================================================
 
 Muc tieu: Windows Server 2012 R2 co Desktop Experience, Windows 10 x64,
@@ -19,20 +19,20 @@ Day la ban de nghiem thu tren may dich; chi xac nhan dat tung OS sau khi
 co bao cao tu chinh may do. Khong suy ra ket qua Server 2012 R2 tu Windows 11.
 
 1. KIEM TRA KHONG CAN CAI DAT
-   Giai nen ZIP vao thu muc local. Giu nguyen toan bo thu muc StreamNexa.
-   Chay resources\\checker\\StreamNexa-Check.exe.
+   Giai nen ZIP vao thu muc local. Giu nguyen toan bo thu muc LiveSolis.
+   Chay resources\\checker\\LiveSolis-Check.exe.
    Cong cu tao du lieu/video gia lap rieng trong TEMP va cong ngau nhien,
    mo UI/engine, kiem tra metadata/lich/Dung, roi don cac tien trinh do no tao.
    Khong doc hay dieu khien live/cau hinh dang van hanh.
-   Ket qua PASS/FAIL hien trong console; file StreamNexa-check-*.json duoc
+   Ket qua PASS/FAIL hien trong console; file LiveSolis-check-*.json duoc
    ghi ra Desktop, hoac TEMP neu Desktop khong ton tai. Gui lai file JSON.
    Cong cu khong gui bao cao len mang va khong luu stream key/token.
 
 2. KIEM TRA BO CAI TREN MAY THU/VM SACH
-   Chay StreamNexa-V{version}-Qt-x64.msi; chap thuan quyen Administrator.
+   Chay LiveSolis-V{version}-Qt-x64.msi; chap thuan quyen Administrator.
    Code duoc cai vao Program Files\\StreamNexa; du lieu o
    C:\\ProgramData\\StreamNexa. Khong thu cai/go tren may dang phat live.
-   Mo StreamNexa tu shortcut: khong co console engine, hien da ket noi.
+   Mo LiveSolis tu shortcut: khong co console engine, hien da ket noi.
    Dong va mo lai UI: engine van hoat dong, khong phat sinh engine trung.
    Trong thu muc da cai, chay checker voi tham so --installed de kiem tra
    them quyen so huu Scheduled Task. Neu task khong doc duoc, chay checker
@@ -53,16 +53,16 @@ co bao cao tu chinh may do. Khong suy ra ket qua Server 2012 R2 tu Windows 11.
 
 def main() -> None:
     version = get_version()
-    package = ROOT / "artifacts/package-qt/StreamNexa"
-    msi = ROOT / f"artifacts/installer/StreamNexa-V{version}-Qt-x64.msi"
+    package = ROOT / "artifacts/package-qt/LiveSolis"
+    msi = ROOT / f"artifacts/installer/LiveSolis-V{version}-Qt-x64.msi"
     if not (package / "KIEM-THU-WINDOWS.txt").is_file() or not msi.is_file():
         raise RuntimeError("Build and validate the native package/MSI before distribution")
     output = ROOT / "artifacts/release"
     output.mkdir(parents=True, exist_ok=True)
-    archive = output / f"StreamNexa-V{version}-Qt-x64.zip"
+    archive = output / f"LiveSolis-V{version}-Qt-x64.zip"
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as destination:
         for file in sorted(package.rglob("*")):
-            if file.is_file(): destination.write(file, Path("StreamNexa") / file.relative_to(package))
+            if file.is_file(): destination.write(file, Path("LiveSolis") / file.relative_to(package))
     hashes = []
     for path in (msi, archive):
         with path.open("rb") as handle: digest = hashlib.file_digest(handle, "sha256").hexdigest()

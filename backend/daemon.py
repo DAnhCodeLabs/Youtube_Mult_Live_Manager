@@ -497,7 +497,7 @@ class EngineDaemon:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Persistent StreamNexa streaming engine")
+    parser = argparse.ArgumentParser(description="Persistent LiveSolis streaming engine")
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--ffmpeg", type=Path, required=True)
     parser.add_argument("--logs", type=Path, required=True)

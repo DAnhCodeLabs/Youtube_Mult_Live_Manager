@@ -1,4 +1,4 @@
-# StreamNexa AI architecture context
+# LiveSolis AI architecture context
 
 Latest architecture revalidation: **2026-12-25** (incremental)  
 Application version: **1.8.0**
@@ -29,7 +29,7 @@ The original defect review and subsequent repair evidence are indexed in [VALIDA
 
 ## Fast orientation
 
-StreamNexa is a Windows desktop control plane for resilient YouTube livestreams. A persistent Python engine owns all business state and FFmpeg processes. PySide2/Qt 5 Widgets is the only UI. It connects to the engine over authenticated newline-delimited JSON on loopback. The production supervisor and Windows Scheduled Task keep the engine alive independently of the UI.
+LiveSolis (named StreamNexa until 2026-12-25) is a Windows desktop control plane for resilient YouTube livestreams. A persistent Python engine owns all business state and FFmpeg processes. PySide2/Qt 5 Widgets is the only UI. It connects to the engine over authenticated newline-delimited JSON on loopback. The production supervisor and Windows Scheduled Task keep the engine alive independently of the UI.
 
 There is no database server and no web application server. Durable state is stored in bounded/atomic JSON files under the selected data root. External network integrations are YouTube RTMPS output, public Google Drive file download, and Telegram Bot API notifications.
 

@@ -188,7 +188,7 @@ def ensure_stream_capacity(media: object, plan: object) -> tuple[SystemMemory, i
 
 
 def ensure_storage_capacity(data_root: Path) -> int:
-    """Reject only a new session when StreamNexa's data volume is unsafe."""
+    """Reject only a new session when LiveSolis's data volume is unsafe."""
     # Kiểm tra đúng volume chứa config/log trước spawn. Live đang chạy không bị dừng; chỉ phiên mới
     # bị từ chối để giữ 5 GB dự phòng.
     root = data_root.resolve()
@@ -196,7 +196,7 @@ def ensure_storage_capacity(data_root: Path) -> int:
     free_bytes = shutil.disk_usage(root).free
     if free_bytes <= MIN_DISK_RESERVE_BYTES:
         raise ResourceCapacityError(
-            "Ổ lưu dữ liệu StreamNexa không còn đủ dung lượng an toàn để bắt đầu "
+            "Ổ lưu dữ liệu LiveSolis không còn đủ dung lượng an toàn để bắt đầu "
             f"livestream mới (trống {free_bytes // MIB} MB, cần chừa tối thiểu "
             f"{MIN_DISK_RESERVE_BYTES // MIB} MB)."
         )
