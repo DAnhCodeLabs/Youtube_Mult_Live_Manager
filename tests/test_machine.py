@@ -15,7 +15,7 @@ from PySide2.QtCore import QSize
 from streamnexa_ui import machine
 from streamnexa_ui.app import MainWindow
 from streamnexa_ui.machine import FfmpegUse, MachineLog, MachineMonitor, MachineSampler, Sample, log_line, warnings
-from streamnexa_ui.monitor import MachineWindow, beside, dashboard
+from streamnexa_ui.monitor import MachineWindow, beside, dashboard, live_state
 from streamnexa_ui.runtime import RuntimePaths
 from tests.test_qt_ui import APP, ROOT, FakeBridge
 
@@ -218,6 +218,49 @@ class MonitorTests(unittest.TestCase):
         window.deleteLater()
         main.deleteLater()
 
+    def test_words_for_every_live_state(self) -> None:
+        for speed, lag, status, words in ((1.0, 0.4, "Live", "mượt"), (0.96, 1.0, "Live", "mượt"), (0.94, 1.0, "Live", "hơi chậm"), (0.96, 3.0, "Live", "chậm 3s"), (0.88, 31.4, "Live", "chậm 31s"),
+                                          (1.08, 12, "Live", "đang đuổi kịp, còn 12s"), (1.0, 12, "Live", "trễ 12s"), (0.0, 8, "Live", "đang đứng, chậm 8s"),
+                                          (None, 0, "Live", "đang đo…"), (None, 0, "Retrying", "mất mạng, đang nối lại")):
+            self.assertEqual(live_state({"speed": speed, "lag": lag, "status": status})[0], words)
+
+    def test_speed_redraws_with_every_report_and_the_log_is_hidden(self) -> None:
+        main = MainWindow(FakeBridge(), self.paths)
+        window = MachineWindow(self.paths, main.machine_lives, network=False)
+        main.machine = window
+        live = {"id": 1, "name": "Praha", "video": "C:/a.mp4", "startAt": "01-12-2026 10:00:00", "duration": "01:00:00", "status": "Live", "speed": 0.5, "lagMs": 9000}
+        try:
+            window.start()
+            self.wait(lambda: window.shown, "first sample")
+            self.assertLess(window.screen.text().index("LIVE ("), window.screen.text().index("CPU"), "lives come first")
+            window.monitor.stop()  # no new machine figures from here on: only the engine's reports
+            for speed, lag, shown in ((1.0, 200, "1,00x"), (0.89, 31_000, "0,89x"), (0.0, 40_000, "0,00x")):
+                main.set_streams({"streams": [{**live, "speedNow": speed, "lagNowMs": lag}]})
+                window.refresh()
+                self.assertIn(shown, window.screen.text())
+            self.assertIn("1 live phát chậm", window.screen.text())  # never "Máy đang ổn" beside a slow live
+            APP.processEvents()
+            self.assertFalse(window.history.isVisible())
+            self.assertFalse(window.caption.isVisible())
+            small = window.height()
+            window.log_button.click()
+            APP.processEvents()
+            self.assertTrue(window.history.isVisible())
+            self.assertGreater(window.height(), small)
+            self.assertEqual(window.log_button.text(), "Ẩn log")
+            window.log_button.click()
+            APP.processEvents()
+            self.assertEqual((window.history.isVisible(), window.height()), (False, small))
+            self.assertGreaterEqual(window.screen.height(), window.screen.heightForWidth(window.screen.width()) if window.screen.hasHeightForWidth() else window.screen.sizeHint().height())
+            window.monitor.log.error = "ổ đĩa đầy"
+            window.refresh()
+            self.assertIn("Không ghi được log", window.caption.text())
+            self.assertFalse(window.caption.isHidden(), "a log problem shows even while the log is hidden")
+        finally:
+            main.close()
+            window.deleteLater()
+            main.deleteLater()
+
     def test_placement_beside_the_app(self) -> None:
         self.assertEqual(beside(QSize(1280, 760), 1920), (1280, 116, 1404))
         self.assertEqual(beside(QSize(1280, 760), 1536), (1128, 0, 1136))  # the app gives way, never below its minimum
@@ -229,7 +272,7 @@ class MonitorTests(unittest.TestCase):
         full = Sample(datetime.now(), 97, [97] * 64, 8 * machine.GB, machine.GB, 60, 1, 5000, 4, 5 * machine.GB, 20, False,
                       [FfmpegUse(pid, None, None, None) for pid in range(12)], [("x" * 80, 90)])
         text = dashboard(full, [{"name": "n" * 60, "speed": None, "lag": 0, "slow": False, "mbps": None}] * 12)
-        self.assertIn("4 live khác", text)
+        self.assertIn("2 live khác", text)  # ten are listed
 
 
 if __name__ == "__main__":

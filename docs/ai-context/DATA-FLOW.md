@@ -156,7 +156,7 @@ The table (`streamnexa_ui/batch.py`) never scrolls: rows that do not fit are on 
 
 ## Machine window (1.8.0)
 
-The UI process measures the machine every 2 s on its own thread and writes one line to `logs/thong-so-may_YYYYMMDD.log` every 10 s while FFmpeg runs, else every 60 s (newest 14 files kept; the engine's storage maintenance does not touch them). It exists only while the UI is open; the engine neither needs nor feeds it. Live names, speed and lag come from the UI's last `state`; keys, links and FFmpeg command lines are never read. An unreadable figure shows "?" and hides nothing else. Failures never reach the lives.
+The UI process measures the machine every 2 s on its own thread and writes one line to `logs/thong-so-may_YYYYMMDD.log` every 10 s while FFmpeg runs, else every 60 s (newest 14 files kept; the engine's storage maintenance does not touch them). It exists only while the UI is open; the engine neither needs nor feeds it. Live names, speed and lag come from the UI's last `state`: `speedNow`/`lagNowMs` cover the last 10 s of media (`RuntimeStream.pace_now`), are sent about every 2 s, also while a connection hangs (`_watch_health`), and lead the window; `speed`/`lagMs` stay the slower figures of the speed guard. The on-screen log is hidden until "Hiện log"; the file is always written.  keys, links and FFmpeg command lines are never read. An unreadable figure shows "?" and hides nothing else. Failures never reach the lives.
 
 ## Telegram notification flow
 

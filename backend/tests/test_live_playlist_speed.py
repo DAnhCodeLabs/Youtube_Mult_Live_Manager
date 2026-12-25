@@ -346,6 +346,31 @@ class PlaylistAndSpeedLiveTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.lifecycle(stream_id)[-1], "completed")
             self.assertNotIn("retrying", self.lifecycle(stream_id))
 
+    async def test_shown_speed_follows_the_link_within_seconds(self) -> None:
+        stream_id = await self.add("Watched", [self.clips["heavy5"]], duration="00:05:00.000")
+        stream, lab = self.manager.streams[stream_id], self.labs[stream_id]
+        shown = lambda: next(((item["speedNow"], item["lagNowMs"] / 1_000) for event, payload in reversed(self.events) if event == "state"
+                              for item in payload["streams"] if item["id"] == stream_id), (None, 0))
+        await self.manager.start(stream_id)
+        await self.wait_for(lambda: shown()[0] is not None, 20, "first speed")
+        await self.wait_for(lambda: 0.97 <= shown()[0] <= 1.03 and shown()[1] < 1, 12, "smooth")
+        steady = []
+        for _ in range(12):
+            await asyncio.sleep(0.5)
+            steady.append(shown()[0])
+        self.assertTrue(all(0.95 <= speed <= 1.05 for speed in steady), steady)
+        lab.rate = 600_000  # the clip needs about 1 MB/s
+        started = time.monotonic()
+        await self.wait_for(lambda: shown()[0] < 0.9, 12, "slow")
+        slow_after = time.monotonic() - started
+        lab.rate = 0  # the connection hangs: FFmpeg reports nothing at all
+        await self.wait_for(lambda: shown()[0] < 0.1, 20, "stalled speed falls to zero")
+        self.assertGreater(shown()[1], 5)
+        lab.rate = None
+        await self.wait_for(lambda: shown()[0] is not None and shown()[0] > 1.03, 20, "catching up")
+        report("shown-speed", steady=(min(steady), max(steady)), slow_after=round(slow_after, 1))
+        await self.manager.stop(stream_id)
+
     async def test_single_pass_on_a_slow_link_is_never_cut(self) -> None:
         stream_id = await self.add("Once slow", [self.clips["heavy12"]], mode="once")
         self.labs[stream_id].rate = 800_000

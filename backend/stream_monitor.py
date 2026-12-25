@@ -13,7 +13,7 @@ from .stream_errors import PACING_LOG_PATTERN
 
 
 PROGRESS_STALL_SECONDS = 45.0
-HEALTH_CHECK_INTERVAL_SECONDS = 5.0
+HEALTH_CHECK_INTERVAL_SECONDS = 2.0
 # Position persisted every ~2 s of media: after a power loss or crash at most ~2 s are replayed.
 MEDIA_CHECKPOINT_INTERVAL_US = 2_000_000
 # While media flows, the UI gets a fresh state at most this often (one snapshot for all lives), so
@@ -212,6 +212,7 @@ class FfmpegMonitorMixin:
                     stream.session_media_sent_us,
                     stream.attempt_base_media_us + output_us,
                 )
+                stream.record_pace(now_monotonic)
                 self._track_airtime(stream, process, output_us, now_monotonic)
                 if now_monotonic - getattr(self, "_progress_state_at", 0.0) >= PROGRESS_STATE_INTERVAL_SECONDS:
                     self._progress_state_at = now_monotonic
@@ -275,6 +276,11 @@ class FfmpegMonitorMixin:
     async def _watch_health(self, stream: RuntimeStream, process: asyncio.subprocess.Process) -> None:
         while process.returncode is None and stream.process is process and not stream.stop_requested and not self.closing:
             await asyncio.sleep(HEALTH_CHECK_INTERVAL_SECONDS)
+            now = time.monotonic()
+            if stream.status == "Live" and now - getattr(self, "_progress_state_at", 0.0) >= PROGRESS_STATE_INTERVAL_SECONDS:
+                # Nothing reports progress while the connection hangs; the shown speed must still fall.
+                self._progress_state_at = now
+                await self._emit_state()
             last_progress = stream.last_progress_at
             if last_progress is None or time.monotonic() - last_progress <= PROGRESS_STALL_SECONDS:
                 continue

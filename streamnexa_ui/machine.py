@@ -361,7 +361,8 @@ def warnings(sample: Sample, lives: list[dict]) -> list[str]:
         found.append("Mạng mất gói nhiều")
     if sample.ping_failed:
         found.append("Không kết nối được YouTube")
-    slow = sum(1 for live in lives if live.get("slow"))
+    slow = sum(1 for live in lives if live.get("slow") or (
+        live.get("speed") is not None and live["speed"] < 0.97 and (live.get("lag") or 0) >= 2))
     if slow:
         found.append(f"{slow} live phát chậm")
     return found

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -12,6 +13,10 @@ PLAYLIST_ORDERS = {"sequential", "shuffle"}
 MAX_PLAYLIST_ITEMS = 200
 # Below this an attempt is on schedule (progress reports alone jitter by about a second).
 AIRTIME_LAG_MIN_US = 2_000_000
+# The speed shown while watching: media sent over the last seconds, fresh with every state update.
+PACE_WINDOW_SECONDS = 10.0
+PACE_MIN_SECONDS = 3.0
+PACE_STALL_SECONDS = 2.5  # FFmpeg reports about once a second; silence for longer is a stall
 
 
 def _string_list(value: Any) -> list[str]:
@@ -304,6 +309,7 @@ class RuntimeStream:
     attempt_media_origin_at: float | None = None
     attempt_media_origin_us: int = 0
     current_rate: float | None = None
+    pace: list[tuple[float, int]] = field(default_factory=list)  # (moment, session media sent)
     lag_debt_seconds: float = 0.0
     debt_history: list[tuple[float, float]] = field(default_factory=list)
     slow_alerted: bool = False
@@ -324,6 +330,24 @@ class RuntimeStream:
     def on_air_us(self) -> int:
         """Media sent, plus (timed lives) the time a slow connection stayed on air without sending it."""
         return self.session_media_sent_us + self.slow_airtime_us + self.counted_lag_us()
+
+    def record_pace(self, now: float) -> None:
+        self.pace.append((now, self.session_media_sent_us))
+        while len(self.pace) > 2 and self.pace[1][0] <= now - PACE_WINDOW_SECONDS:
+            self.pace.pop(0)
+
+    def pace_now(self, now: float) -> tuple[float | None, float]:
+        """(speed over the last seconds, seconds behind real time); a stalled connection falls to 0."""
+        if self.status != "Live" or not self.pace:
+            return None, 0.0
+        last_at, last_media = self.pace[-1]
+        until = now if now - last_at > PACE_STALL_SECONDS else last_at
+        first_at, first_media = next((item for item in self.pace if item[0] >= until - PACE_WINDOW_SECONDS), self.pace[-1])
+        speed = max(0.0, (last_media - first_media) / 1_000_000 / (until - first_at)) if until - first_at >= PACE_MIN_SECONDS else None
+        lag = 0.0
+        if self.attempt_media_origin_at is not None:
+            lag = max(0.0, until - self.attempt_media_origin_at - (self.last_output_us - self.attempt_media_origin_us) / 1_000_000)
+        return speed, lag
 
     def to_api(self) -> dict[str, Any]:
         result = {"id": self.id, **self.config.to_view(), "status": self.status}
@@ -346,6 +370,9 @@ class RuntimeStream:
         result["ingestServer"] = "backup" if self.ingest_backup_active else "primary"
         result["speed"] = round(self.current_rate, 2) if self.current_rate is not None and self.status == "Live" else None
         result["lagMs"] = round(self.lag_debt_seconds * 1_000) if self.status == "Live" else 0
+        speed_now, lag_now = self.pace_now(time.monotonic())
+        result["speedNow"] = None if speed_now is None else round(speed_now, 2)
+        result["lagNowMs"] = round(lag_now * 1_000)
         result["slow"] = bool(self.slow_alerted) and self.status == "Live"
         if self.config.playlist:
             items = self.config.playlist

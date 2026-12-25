@@ -919,6 +919,8 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
             # Moving to the next playlist video or a speed reconnect is not a new start or a recovery.
             stream.confirm_kind = None
         stream.attempt_transition = transition
+        if transition != "next":
+            stream.pace = []  # a new connection starts its own measurement; a hand-over goes on
         stream.attempt_media_origin_at = None
         stream.attempt_media_origin_us = 0
         stream.current_rate = None

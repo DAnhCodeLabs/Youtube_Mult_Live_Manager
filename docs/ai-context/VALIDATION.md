@@ -2,6 +2,13 @@
 
 ## Current version: 1.8.0 — 2026-12-22 (source; not packaged yet)
 
+### 1.8.0 live speed in the machine window — 2026-12-25
+
+- Tier 1 in parallel groups: 324 backend, 49 packaging/devtools, 89 client/Qt, audits, both smokes; nothing skipped. A later wording threshold in `monitor.live_state` was covered by the client/Qt group and the native smoke only.
+- Real FFmpeg on copies of the operator's videos, three lives, a report every 1.4-1.6 s: smooth 1.00x; throttled to 0.8x read 0.77x; hanging fell to 0.01x with 12.8 s of lag; recovery read 1.10x. A slowdown was visible after 4.2 s (before: a figure every 20 s, frozen while the connection hung).
+
+Not verified: Server 2012 R2.
+
 ### 1.8.0 batch scheduling — 2026-12-25
 
 - Tier 1 (all `manage.py verify` steps as parallel groups): 323 backend (18 new), 49 packaging/devtools, 87 client/Qt (21 new), audits, both smokes; nothing skipped.

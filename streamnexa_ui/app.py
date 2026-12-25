@@ -653,8 +653,8 @@ class MainWindow(QMainWindow):
 
     def machine_lives(self) -> list[dict]:
         """What the machine window shows and logs about running lives: names and speeds only."""
-        return [{"name": str(item.get("name") or "Livestream")[:60], "speed": item.get("speed"),
-                 "lag": (item.get("lagMs") or 0) / 1_000, "slow": bool(item.get("slow")),
+        return [{"name": str(item.get("name") or "Livestream")[:60], "speed": item.get("speedNow", item.get("speed")),
+                 "lag": (item.get("lagNowMs", item.get("lagMs")) or 0) / 1_000, "status": item.get("status"), "slow": bool(item.get("slow")),
                  "mbps": (self.stream_kbps(item) / 1_000) or None}
                 for item in self.streams if item.get("status") in STREAMING]
 
@@ -1001,10 +1001,11 @@ class MainWindow(QMainWindow):
                 facts.append(("Định dạng", f"{media.get('height', '?')}p{round(media.get('frameRate') or 0)}{codec}{bitrate}"))
             else:
                 facts.append(("Định dạng", "Kiểm tra khi bắt đầu"))
-            if live and item.get("speed") is not None:
-                lag = int(item.get("lagMs") or 0) / 1000
+            speed = item.get("speedNow", item.get("speed"))
+            if live and speed is not None:
+                lag = int(item.get("lagNowMs", item.get("lagMs")) or 0) / 1000
                 lag_text = f" · chậm {lag:.0f} s" if lag >= 2 else " · đúng thời gian thực"
-                facts.append(("Tốc độ", f"{float(item['speed']):.2f}x".replace(".", ",") + lag_text))
+                facts.append(("Tốc độ", f"{float(speed):.2f}x".replace(".", ",") + lag_text))
             planned, hard = parse_iso(item.get("plannedEndAt")), parse_iso(item.get("hardEndAt"))
             if planned:
                 facts.append(("Kết thúc dự kiến", planned.strftime("%H:%M:%S %d/%m")))
