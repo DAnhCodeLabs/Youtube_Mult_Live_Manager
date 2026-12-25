@@ -68,7 +68,7 @@ git pull
 ### Lên lịch hàng loạt
 
 - Trang **Lên lịch hàng loạt**: mỗi dòng là một live, tối đa 100 dòng. Bảng luôn nằm gọn trong một màn hình, nhiều dòng thì sang trang.
-- Cách phát là ô chọn; Video là nút mở cửa sổ chọn file hoặc dán link Google Drive; giờ bắt đầu gõ `20:00` hoặc `25/12 20:00`.
+- Nhập tên live trước, các nút trên dòng đó mới bấm được. Cách phát là ô chọn; Video là nút mở cửa sổ chọn file hoặc dán link Google Drive; giờ bắt đầu gõ `20:00` hoặc `25/12 20:00`.
 - Dán được từ Excel và Google Sheets, tạo dòng từ nhiều video, nhân đôi, điền xuống, điền giờ cách đều, hoàn tác.
 - App kiểm tra từng dòng và báo lý do: thiếu thông tin, video hỏng, giờ đã qua, hai live trùng khóa và trùng giờ.
 - Bản nháp tự lưu, khóa luồng được mã hóa. Dòng chưa đạt ở lại bảng, không chặn dòng khác. Lên lịch xong có thể đóng app.

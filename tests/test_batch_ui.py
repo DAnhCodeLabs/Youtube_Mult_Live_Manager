@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PySide2.QtCore import QItemSelectionModel, Qt
+from PySide2.QtGui import QFontMetrics
 from PySide2.QtTest import QTest
 from PySide2.QtWidgets import QComboBox, QDialog, QLineEdit
 
@@ -109,6 +110,11 @@ class BatchPageTests(unittest.TestCase):
             self.assertEqual(sum(table.rowHeight(row) for row in range(self.page.capacity)), table.viewport().height(), size)
             self.assertEqual((table.verticalScrollBar().maximum(), table.horizontalScrollBar().maximum()), (0, 0), size)
             self.assertGreaterEqual(self.page.capacity, 10)
+            font = table.horizontalHeader().font()
+            font.setPixelSize(12)
+            font.setBold(True)
+            for column, caption in enumerate(batch_module.HEADERS):
+                self.assertLessEqual(QFontMetrics(font).horizontalAdvance(caption) + 9, table.columnWidth(column), (size, caption))
             edge = self.page.mapToGlobal(self.page.rect().bottomRight())
             for widget in (self.page.message, self.page.table, self.page.defaults_button, self.page.schedule_button, self.page.following):
                 corner = widget.mapToGlobal(widget.rect().bottomRight())
@@ -151,7 +157,7 @@ class BatchPageTests(unittest.TestCase):
         APP.processEvents()
         self.assertEqual(self.page.rows[0]["name"], "Noel")
         self.assertEqual((self.text(0, MODE), self.text(0, DURATION), self.text(0, START), self.text(0, VIDEO)),
-                         ("Lặp đủ giờ", "01:00:00", "Thủ công", "Chọn video…"))
+                         ("Lặp đủ giờ", "01:00:00", "Thủ công", "Chọn video"))
         self.assertTrue(self.page.dirty)
 
     def test_mode_is_a_list_and_decides_about_the_duration(self) -> None:
@@ -259,6 +265,7 @@ class BatchPageTests(unittest.TestCase):
             self.choose((0, NAME))
             self.page.fill_times()
         self.assertEqual([row["startAt"] for row in self.page.rows], ["01-01-2099 23:50:00", "02-01-2099 00:00:00", "02-01-2099 00:10:00"])
+        self.page.type_into(1, NAME, "Dòng hai")
         with patch.object(StartDialog, "exec_", lambda dialog: (dialog.schedule.setChecked(False), QDialog.Accepted)[-1]):
             self.choose((0, START), (1, START))
             self.page.choose_start()
@@ -286,6 +293,7 @@ class BatchPageTests(unittest.TestCase):
             seen["busy"] = dialog.done_button.isEnabled()
             dialog.accept()
             return QDialog.Accepted
+        self.page.type_into(0, NAME, "Có tên")
         with patch.object(PlaylistDialog, "exec_", accept):
             QTest.mouseClick(self.page.table.viewport(), Qt.LeftButton, pos=self.page.table.visualRect(self.page.model.index(0, VIDEO)).center())
         self.assertEqual(seen, {"title": "Chọn video cho live", "empty": False, "busy": True})
@@ -304,6 +312,47 @@ class BatchPageTests(unittest.TestCase):
             self.page.choose_videos(0)
         self.assertEqual(seen["state"], "busy")
         self.assertFalse({"drive-fetch-add", "drive-fetch-cancel"} & {name for name, *_rest in self.bridge.calls})
+
+    def click(self, row: int, column: int, double: bool = False) -> None:
+        (QTest.mouseDClick if double else QTest.mouseClick)(
+            self.page.table.viewport(), Qt.LeftButton, pos=self.page.table.visualRect(self.page.model.index(row, column)).center())
+
+    def test_nothing_opens_on_a_line_without_a_name(self) -> None:
+        self.page.type_into(0, NAME, "Dòng một")
+        self.page.type_into(3, KEY, "key-without-name")  # used, but still nameless
+        opened = []
+        with patch.object(PlaylistDialog, "exec_", lambda _dialog: opened.append("video") or QDialog.Rejected), \
+                patch.object(StartDialog, "exec_", lambda _dialog: opened.append("start") or QDialog.Rejected):
+            for row in (1, 3, 6):
+                for column in (VIDEO, START, MODE, DURATION):
+                    for double in (False, True):
+                        self.click(row, column, double)
+                        self.assertIsNone(self.page.table.findChild(QLineEdit, "sheetEditor"), (row, column, double))
+                        self.assertIsNone(self.page.table.findChild(QComboBox, "sheetEditor"), (row, column, double))
+                    self.assertIn("Nhập tên live ở dòng này trước", self.page.message.text())
+            self.assertEqual((opened, len(self.page.rows)), ([], 4))
+            self.click(0, NAME)
+            self.assertNotIn("Nhập tên live ở dòng này trước", self.page.message.text())
+            self.click(0, VIDEO)
+            self.click(0, START)
+            self.assertEqual(opened, ["video", "start"])
+            # Leaving the name being typed for the same line's button: the name counts at once.
+            self.click(4, NAME, double=True)
+            editor = self.page.table.findChild(QLineEdit, "sheetEditor")
+            QTest.keyClicks(editor, "Moi go")  # QTest cannot type accented letters
+            self.click(4, VIDEO)
+            self.assertEqual(opened, ["video", "start", "video"])
+
+    def test_cells_that_open_a_window_look_like_buttons(self) -> None:
+        self.page.type_into(0, NAME, "A")
+        states = lambda row: (self.page.button_state(row, VIDEO), self.page.button_state(row, START))
+        self.assertEqual((states(0), states(1), states(2)), (("choose", "set"), ("off", "off"), ("none", "none")))
+        self.assertEqual((self.text(1, VIDEO), self.text(1, START), self.text(2, VIDEO)), ("Chọn video", "Chọn giờ", ""))
+        self.page.rows[0]["videos"] = ["C:/a.mp4"]
+        self.assertEqual(states(0), ("set", "set"))
+        self.page.locked = True
+        self.assertEqual(states(0), ("off", "off"))
+        self.page.locked = False
 
     # ---------------------------------------------------------------- engine
     def test_verdicts_belong_to_the_table_that_was_sent(self) -> None:

@@ -52,6 +52,9 @@ def _draw(name: str, painter: QPainter, color: str) -> None:
         painter.drawLine(QPointF(3, 10), QPointF(21, 10))
         painter.drawLine(QPointF(3, 15), QPointF(21, 15))
         painter.drawLine(QPointF(10, 10), QPointF(10, 20))
+    elif name == "clock":
+        painter.drawEllipse(QPointF(12, 12), 9, 9)
+        painter.drawPolyline([QPointF(12, 7), QPointF(12, 12), QPointF(15.5, 14)])
     elif name == "send":
         path = QPainterPath(QPointF(22, 3))
         for x, y in ((2, 11), (9, 14), (12, 21)):

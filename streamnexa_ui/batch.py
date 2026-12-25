@@ -20,12 +20,13 @@ from PySide2.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 from .dialogs import PlaylistDialog, VideoPicker, format_clock
 from .sheet import (MODE_NAMES, MODES, START_FORMAT, format_table, is_link, looks_like_video, parse_duration, parse_mode,
                     parse_start, parse_table, parse_videos, show_duration, show_start)
-from .theme import ACCENT, ACCENT_SOFT, BORDER, GROUND, MUTED, SURFACE, SURFACE_ALT, TEXT, TONES
-from .widgets import ElidedLabel, ScheduleToggle, ask, button, card, label
+from .theme import ACCENT, ACCENT_SOFT, BORDER, BORDER_STRONG, GROUND, MUTED, SURFACE, SURFACE_ALT, TEXT, TONES
+from .widgets import ElidedLabel, ScheduleToggle, ask, button, card, icon, label
 
 HEADERS = ("#", "Tên live", "Khóa luồng", "Video", "Cách phát", "Thời lượng", "Bắt đầu", "Kiểm tra")
-WIDTHS = (34, 168, 100, 156, 120, 92, 104, 96)
+WIDTHS = (30, 158, 94, 164, 112, 90, 128, 96)
 NUMBER, NAME, KEY, VIDEO, MODE, DURATION, START, STATE = range(8)
+BUTTONS = {VIDEO: "video", START: "clock"}  # cells that open a window, drawn as buttons
 FIELDS = {NAME: "name", KEY: "key", VIDEO: "videos", MODE: "mode", DURATION: "duration", START: "startAt"}
 MAX_ROWS = 100
 ROW_HEIGHT = 34
@@ -33,6 +34,7 @@ UNDO_LIMIT = 60
 SAVE_DELAY_MS = 500
 LEVEL_TONES = {"ok": "live", "warn": "warn", "error": "error", "busy": "info", "todo": "neutral"}
 DEFAULT_DURATION = "01:00:00.000"
+NAME_FIRST = "Nhập tên live ở dòng này trước, rồi mới chọn được video, giờ và cách phát."
 
 
 def new_row(**values: Any) -> dict[str, Any]:
@@ -42,6 +44,13 @@ def new_row(**values: Any) -> dict[str, Any]:
 
 def is_blank(row: dict[str, Any]) -> bool:
     return not (row["name"] or row["key"] or row["keySaved"] or row["keyFrom"] or row["videos"] or row["startAt"])
+
+
+def number_is_next(page: "BatchPage", view_row: int) -> bool:
+    """The first unused line: it shows, greyed, which cells will become buttons."""
+    number = page.offset + view_row
+    first = next((index for index, row in enumerate(page.rows) if is_blank(row)), len(page.rows))
+    return number == first and number < MAX_ROWS
 
 
 def has_key(row: dict[str, Any]) -> bool:
@@ -143,28 +152,43 @@ class SheetDelegate(QStyledItemDelegate):
             painter.drawText(pill, Qt.AlignCenter, metrics.elidedText(text, Qt.ElideRight, pill.width() - 8))
         else:
             font.setPixelSize(12)
-            faint = row is None or not enabled or column == NUMBER or (column == VIDEO and not row["videos"]) or (column == START and not row["startAt"])
+            faint = row is None or not enabled or column == NUMBER or False
             painter.setFont(font)
-            if column in (MODE, VIDEO, START) and row is not None and enabled:
-                self._handle(painter, rect, column)
+            if column in BUTTONS:
+                self._button(painter, rect, column, text, page.button_state(index.row(), column))
+                painter.restore()
+                return
+            if column == MODE and row is not None and enabled:
+                self._chevron(painter, rect)
                 inner.setRight(rect.right() - 20)
             painter.setPen(QColor(MUTED if faint else TEXT))
-            mode = Qt.ElideMiddle if column == VIDEO else Qt.ElideRight
             align = Qt.AlignCenter if column == NUMBER else Qt.AlignVCenter | Qt.AlignLeft
-            painter.drawText(rect if column == NUMBER else inner, int(align), QFontMetrics(font).elidedText(text, mode, inner.width() if column != NUMBER else rect.width()))
+            painter.drawText(rect if column == NUMBER else inner, int(align), QFontMetrics(font).elidedText(text, Qt.ElideRight, inner.width() if column != NUMBER else rect.width()))
         painter.restore()
 
     @staticmethod
-    def _handle(painter: QPainter, rect: QRect, column: int) -> None:
-        """What a click does: a list opens (chevron) or a window opens (three dots)."""
+    def _chevron(painter: QPainter, rect: QRect) -> None:
         x, y = rect.right() - 12, rect.center().y() + 1
         painter.setPen(QPen(QColor(MUTED), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        if column == MODE:
-            painter.drawLine(x - 4, y - 2, x, y + 2)
-            painter.drawLine(x, y + 2, x + 4, y - 2)
-        else:
-            for step in (-4, 0, 4):
-                painter.drawPoint(x + step, y)
+        painter.drawLine(x - 4, y - 2, x, y + 2)
+        painter.drawLine(x, y + 2, x + 4, y - 2)
+
+    @staticmethod
+    def _button(painter: QPainter, rect: QRect, column: int, text: str, state: str) -> None:
+        """A cell that opens a window looks like the button it is: blue asks for a choice, white shows it."""
+        if state == "none":
+            return
+        fill, edge, color = {"choose": (ACCENT_SOFT, "#A9C5F5", ACCENT), "set": (SURFACE, BORDER_STRONG, TEXT),
+                             "off": (SURFACE_ALT, BORDER, "#9AA8B9")}[state]
+        box = QRect(rect.x() + 4, rect.center().y() - 12, rect.width() - 9, 25)
+        painter.setPen(QPen(QColor(edge), 1))
+        painter.setBrush(QColor(fill))
+        painter.drawRoundedRect(box, 6, 6)
+        icon(BUTTONS[column], color if state != "set" else MUTED, 14).paint(painter, QRect(box.x() + 7, box.center().y() - 6, 14, 14))
+        painter.setPen(QColor(color))
+        words = QRect(box.x() + 26, box.y(), box.width() - 31, box.height())
+        painter.drawText(words, int(Qt.AlignVCenter | Qt.AlignLeft),
+                         painter.fontMetrics().elidedText(text, Qt.ElideMiddle if column == VIDEO else Qt.ElideRight, words.width()))
 
     def createEditor(self, parent, option, index):  # noqa: N802
         column = index.column()
@@ -224,10 +248,11 @@ class SheetTable(QTableView):
         self.setTabKeyNavigation(True)
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.setSelectionBehavior(QAbstractItemView.SelectItems)
-        self.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
+        self.setEditTriggers(QAbstractItemView.NoEditTriggers)  # clicks and keys decide below
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setAutoScroll(False)
+        self.setMouseTracking(True)
         self.verticalHeader().hide()
         self.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
         self.verticalHeader().setMinimumSectionSize(20)
@@ -267,12 +292,23 @@ class SheetTable(QTableView):
         for row in range(rows):
             self.setRowHeight(row, max(20, height // rows + (row < height % rows)))
 
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        super().mouseMoveEvent(event)
+        index = self.indexAt(event.pos())
+        opens = index.isValid() and (index.column() in BUTTONS or index.column() == MODE) and self.page.can_open(index.row())
+        self.viewport().setCursor(Qt.PointingHandCursor if opens else Qt.ArrowCursor)
+
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         super().mouseReleaseEvent(event)
         index = self.indexAt(event.pos())
         if (event.button() == Qt.LeftButton and event.modifiers() == Qt.NoModifier and index.isValid()
                 and len(self.selectedIndexes()) == 1 and index == self.currentIndex()):
             self.page.activate_cell(index)
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        index = self.indexAt(event.pos())
+        if event.button() == Qt.LeftButton and index.isValid() and index.column() in (NAME, KEY) and index.flags() & Qt.ItemIsEditable:
+            self.edit(index)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         for sequence, command in self.COMMANDS:
@@ -472,7 +508,7 @@ class BatchPage(QWidget):
         self.table.setItemDelegate(SheetDelegate(self))
         self.table.capacityChanged.connect(self.set_capacity)
         self.table.selectionModel().selectionChanged.connect(lambda *_args: self.render_side())
-        self.table.selectionModel().currentChanged.connect(lambda *_args: self.render_side())
+        self.table.selectionModel().currentChanged.connect(lambda *_args: self.moved())
         inside.addWidget(self.table, 1)
         footer = QFrame()
         footer.setObjectName("tableFooter")
@@ -548,7 +584,7 @@ class BatchPage(QWidget):
             number = self.offset + view_row + 1
             return str(number) if number <= MAX_ROWS else ""
         if row is None:
-            return ""
+            return {VIDEO: "Chọn video", START: "Chọn giờ"}.get(column, "") if number_is_next(self, view_row) else ""
         if column == NAME:
             return row["name"]
         if column == KEY:
@@ -575,13 +611,31 @@ class BatchPage(QWidget):
     def video_text(row: dict[str, Any]) -> str:
         videos = row["videos"]
         if not videos:
-            return "Chọn video…"
+            return "Chọn video"
         if len(videos) > 1:
             return f"{len(videos)} video" + (" · ngẫu nhiên" if row["order"] == "shuffle" else "")
         return "Link Google Drive" if is_link(videos[0]) else Path(videos[0]).name
 
+    def can_open(self, view_row: int) -> bool:
+        """Lists and windows open only on a line that has a name, so a click made just to look opens nothing."""
+        row = self.row_at(view_row)
+        return bool(row and row["name"]) and not self.locked
+
+    def button_state(self, view_row: int, column: int) -> str:
+        """'choose' (nothing chosen yet), 'set', 'off' (no name yet) or 'none' (an unused line)."""
+        row = self.row_at(view_row)
+        if row is None or is_blank(row):
+            return "off" if number_is_next(self, view_row) else "none"
+        if not self.can_open(view_row):
+            return "off"
+        return "choose" if column == VIDEO and not row["videos"] else "set"
+
     def cell_hint(self, view_row: int, column: int) -> str:
         row = self.row_at(view_row)
+        if (column in BUTTONS or column == MODE) and not (row and row["name"]):
+            return NAME_FIRST if self.button_state(view_row, VIDEO) == "off" else ""
+        if column == START and not row["startAt"]:
+            return "Chưa đặt giờ: bạn tự bấm Bắt đầu ở trang Livestream. Bấm để đặt giờ."
         if row is None:
             return ""
         if column == VIDEO and row["videos"]:
@@ -698,12 +752,21 @@ class BatchPage(QWidget):
         if self.locked or not self.editable(index.row(), index.column()):
             return
         column = index.column()
+        if column in (VIDEO, START, MODE, DURATION) and not self.can_open(index.row()):
+            self.notice = NAME_FIRST
+            self.render_side()
+            return
         if column == VIDEO:
             self.choose_videos(index.row())
         elif column == START:
             self.choose_start()
         elif column in (MODE, DURATION) or keyboard:
             self.table.edit(index)
+
+    def moved(self) -> None:
+        if self.notice == NAME_FIRST:
+            self.notice = ""  # it was about the cell just left
+        self.render_side()
 
     # ------------------------------------------------------------------ selection
     def selected_numbers(self) -> list[int]:
@@ -825,7 +888,10 @@ class BatchPage(QWidget):
             self.touch()
 
     def choose_start(self) -> None:
-        views = sorted({index.row() for index in self.table.selectedIndexes()}) or [self.table.currentIndex().row()]
+        views = [view for view in sorted({index.row() for index in self.table.selectedIndexes()} or {self.table.currentIndex().row()})
+                 if self.can_open(view)]
+        if not views:
+            return
         row = self.row_at(views[0])
         dialog = StartDialog(self.host, row["startAt"] if row else "", len(views))
         if self.run_dialog(dialog):

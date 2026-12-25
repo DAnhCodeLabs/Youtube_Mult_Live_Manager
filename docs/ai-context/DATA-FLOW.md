@@ -152,7 +152,7 @@ Google Drive links in a row are fetched by `DriveFetchQueue` and replaced by the
 
 One key, one live: `StreamManager.start` (`STREAM_KEY_IN_USE`) and the row check refuse a live whose time overlaps an active live, or an earlier row, with the same key.
 
-The table (`streamnexa_ui/batch.py`) never scrolls: rows that do not fit are on the next page. Keys leave the desktop's memory once the engine confirms them and never reach the clipboard.
+The table (`streamnexa_ui/batch.py`) never scrolls: rows that do not fit are on the next page. Cells that open a window (video, start) are drawn as buttons; lists and windows open by click only on a line that has a name. Keys leave the desktop's memory once the engine confirms them and never reach the clipboard.
 
 ## Machine window (1.8.0)
 

@@ -126,6 +126,7 @@ QPlainTextEdit#linkBox:focus {{ border: 2px solid {ACCENT}; padding: 2px 5px; }}
 QHeaderView {{ background: transparent; border: none; }}
 QHeaderView::section {{ background: {SURFACE_ALT}; border: none; border-bottom: 1px solid {BORDER};
     color: {MUTED}; padding: 0 14px; min-height: 40px; font-size: 12px; font-weight: 600; }}
+QTableView#sheet QHeaderView::section {{ padding: 0 0 0 9px; }}
 QStatusBar {{ background: {SURFACE}; border-top: 1px solid {BORDER}; color: {MUTED}; font-size: 12px; }}
 QStatusBar QLabel {{ color: {MUTED}; font-size: 12px; padding: 0 12px; }}
 QStatusBar::item {{ border: none; }}
