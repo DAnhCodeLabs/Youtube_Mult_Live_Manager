@@ -3,10 +3,10 @@
   "auditedAt": "2026-12-25",
   "description": "Architecture-relevant source baseline; excludes generated artifacts, binaries, dependencies, secrets and runtime data.",
   "sourceFileCount": 111,
-  "aggregateSha256": "2db0de2e396afe026eeac8cc2cd511873d2fc3f7b11899876035f9e8dd03140a",
+  "aggregateSha256": "a16e2d955fb28dd9e0308e21706074c914f840bf2bc6b7d9325d819d453cbb0c",
   "files": {
     ".gitignore": "e46c1c894c03206124631578a3bf7048cae9b5befdf61f95a3fd8c4d660b1c4a",
-    "README.md": "4451deffbc1b56b1cb825aa5f29d9408b74d4cf74d6c0d9599cb6f383fef80ef",
+    "README.md": "984aa3c682b15257606706a4ec6b8a395ca84768fc30d5aa5608225eaef4bbce",
     "backend/__init__.py": "bab89fa51df56cd41ae965ce18161bfa1b9b19e378797b65ff4823d68a1f8c7a",
     "backend/atomic_store.py": "4fb3698b3e9e508dd7ef9ca8b267ba3e104e41beec82edddd83b68a11c71d26a",
     "backend/batch.py": "6c16c8f12fdb259a1d95fc3c4ce304b2b757a5fc9eca15ba2029060f2ced8f0b",
