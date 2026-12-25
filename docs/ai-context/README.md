@@ -1,12 +1,12 @@
 # StreamNexa AI architecture context
 
-Latest architecture revalidation: **2026-12-21**  
+Latest architecture revalidation: **2026-12-25** (incremental)  
 Application version: **1.8.0**
 Scope: repository source, configuration, tests, build/release scripts, and runtime boundaries. Generated artifacts and live/user data were excluded.
 
-Current development entry: run.bat -> dev.py -> private Qt Python; on a clean clone run.bat installs every missing part itself (runtimes, libraries, pinned FFmpeg); setup, background-task control, trust checks and map maintenance are Python. Every runtime (backend CPython 3.12, UI CPython 3.10, tool caches, optional WiX) lives inside the checkout; nothing is installed into Windows. Version 1.6.0 replaces the Qt interface with the approved StreamNexa 2.0 design (same commands, protocol and invariants) on top of the 1.5.2 security/reliability release. Native package, extracted-MSI and isolated checker tests passed on Windows 11; Server 2012 R2 and Windows 10 execution, installation and reboot acceptance remain pending target reports. See BUILD-TEST-MAP.md and VALIDATION.md before release signoff.
+Current development entry: run.bat -> dev.py -> private Qt Python; on a clean clone run.bat installs every missing part itself (runtimes, libraries, pinned FFmpeg); setup, background-task control, trust checks and map maintenance are Python. Every runtime (backend CPython 3.12, UI CPython 3.10, tool caches, optional WiX) lives inside the checkout; nothing is installed into Windows. Version 1.6.0 replaces the Qt interface with the approved StreamNexa 2.0 design (same commands, protocol and invariants) on top of the 1.5.2 security/reliability release. Native package, extracted-MSI and isolated checker tests passed on Windows 11; Running from source on a real Server 2012 R2 VPS against YouTube is confirmed (VALIDATION.md, 2026-12-24/25); the MSI there, Windows 10 and reboot acceptance remain pending target reports. See BUILD-TEST-MAP.md and VALIDATION.md before release signoff.
 
-Current topology: Python-only PySide2/Qt 5 desktop plus independent Python backend. Version 1.5 adds single-pass source playback and Drive activation/handoff without changing process topology. Server 2012 R2 compatibility is the reason Qt 5 and a separate UI Python 3.10 runtime are retained. Historical audits and repair records keep their original versions/dates.
+Current topology: Python-only PySide2/Qt 5 desktop plus independent Python backend. Version 1.5 adds single-pass source playback and Drive activation/handoff without changing process topology. Version 1.8 adds batch scheduling (`backend/batch.py`, `streamnexa_ui/batch.py`), the machine window in the UI process, bulk deletion and H.265, on the same topology and protocol 4. Server 2012 R2 compatibility is the reason Qt 5 and a separate UI Python 3.10 runtime are retained. Historical audits and repair records keep their original versions/dates.
 
 This directory is the canonical long-lived architecture memory for Codex. `AGENTS.md` is the loading policy; these files hold the facts.
 

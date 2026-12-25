@@ -14,7 +14,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide2.QtCore import QObject, Signal, Qt
+from PySide2.QtCore import QObject, QPoint, Signal, Qt
+from PySide2.QtTest import QTest
 from PySide2.QtWidgets import QPushButton, QApplication, QDialog, QLineEdit
 
 from streamnexa_ui.app import MainWindow, PAGE_SIZE
@@ -72,6 +73,154 @@ class QtInterfaceTests(unittest.TestCase):
         self.window.set_streams({"streams": [self.stream(status, **values)]})
         self.window.stream_table.selectRow(0)
         self.window.update_actions()
+
+    # ------------------------------------------------------------ ticking and bulk delete
+    def tick(self, table, row, modifier=Qt.NoModifier, double=False):
+        point = table.visualRect(table.model().index(row, 0)).topLeft() + QPoint(22, 26)
+        (QTest.mouseDClick if double else QTest.mouseClick)(table.viewport(), Qt.LeftButton, modifier, point)
+
+    def many(self, *states):
+        self.window.show()
+        APP.processEvents()
+        self.window.set_streams({"streams": [self.stream(state, id=number, name=f"Live {number}") for number, state in enumerate(states, 1)]})
+
+    def bulk_calls(self, command):
+        return [(params, callbacks) for name, params, callbacks in self.bridge.calls if name == command]
+
+    def test_ticks_choose_rows_without_opening_or_selecting_them(self):
+        self.many("Ready", "Live", "Ended", "Error", "Waiting", "Stopped")
+        table, bar = self.window.stream_table, self.window.bulk["stream"]["bar"]
+        self.assertFalse(bar.isVisible())
+        with patch.object(self.window, "edit_selected") as opened:
+            self.tick(table, 0)
+            self.tick(table, 1)  # live: cannot be ticked
+            self.tick(table, 3, double=True)
+        opened.assert_not_called()
+        self.assertEqual(table.checked, {"stream:1", "stream:4"})
+        self.assertIsNone(self.window.selected(table, self.window.stream_model))
+        self.assertIn("hãy dừng hoặc hủy lịch trước", self.window.stream_model.rows[1]["tooltips"][0])
+        self.assertTrue(bar.isVisible())
+        self.assertEqual((table.page_state(), self.window.bulk["stream"]["delete"].text()), ("some", "Xóa 2 dòng"))
+        self.tick(table, 0)
+        self.assertEqual(table.checked, {"stream:4"})
+        self.tick(table, 0)
+        self.tick(table, 5, Qt.ShiftModifier)
+        self.assertEqual(table.checked, {"stream:1", "stream:3", "stream:4", "stream:6"})
+        table.setCurrentIndex(table.model().index(0, 0))
+        QTest.keyClick(table, Qt.Key_Space)
+        self.assertNotIn("stream:1", table.checked)
+        # A click elsewhere on the row still selects it as before.
+        QTest.mouseClick(table.viewport(), Qt.LeftButton, pos=table.visualRect(table.model().index(2, 1)).center())
+        self.assertEqual(self.window.selected(table, self.window.stream_model)["key"], "stream:3")
+
+    def test_header_ticks_the_page_and_the_footer_offers_every_page(self):
+        self.many(*["Ready"] * 25, "Live")
+        table, state = self.window.stream_table, self.window.bulk["stream"]
+        size = len(self.window.stream_model.rows)
+        self.assertLess(size, 25)
+        header = table.horizontalHeader()
+        QTest.mouseClick(header.viewport(), Qt.LeftButton, pos=QPoint(22, 20))
+        self.assertEqual((len(table.checked), table.page_state()), (size, "on"))
+        self.assertEqual((state["all"].isVisible(), state["all"].text()), (True, "Chọn cả 25"))
+        state["all"].click()
+        self.assertEqual((len(table.checked), state["all"].isVisible()), (25, False))
+        self.window.change_stream_page(1)
+        self.assertEqual((len(table.checked), table.page_state()), (25, "on"))  # ticks survive paging
+        QTest.mouseClick(header.viewport(), Qt.LeftButton, pos=QPoint(22, 20))
+        self.assertEqual(len(table.checked), 25 - sum(row["checkable"] for row in self.window.stream_model.rows))
+        state["clear"].click()
+        self.assertEqual((table.checked, state["bar"].isVisible()), (set(), False))
+
+    def test_what_is_hidden_gone_or_started_is_never_deleted(self):
+        self.many("Ready", "Ready", "Ready")
+        table = self.window.stream_table
+        table.toggle_page()
+        self.many("Ready", "Live")  # one started, one disappeared
+        self.assertEqual(table.checked, {"stream:1"})
+        self.many("Ready", "Ready")
+        table.toggle_page()
+        self.window.search.setText("Live 2")
+        self.assertEqual(table.checked, {"stream:2"})
+        self.window.search.setText("")
+        self.assertEqual(table.checked, {"stream:2"})
+
+    def test_bulk_delete_asks_goes_one_by_one_and_reports_what_stayed(self):
+        self.many("Ready", "Ended", "Error", "Live")
+        self.window.set_jobs({"jobs": [{"clientId": "j1", "status": "downloading", "input": {"name": "Tải dở"}}, {"clientId": "j2", "status": "error", "input": {"name": "Tải lỗi"}},
+                                       {"clientId": "j3", "status": "finalizing", "input": {"name": "Đang lưu"}}]})
+        table, state = self.window.stream_table, self.window.bulk["stream"]
+        self.window.check_everything("stream")
+        self.assertEqual(len(table.checked), 5)
+        with patch.object(self.window, "confirm", return_value=False):
+            state["delete"].click()
+        self.assertEqual(self.bulk_calls("delete"), [])
+        with patch.object(self.window, "confirm", return_value=True) as question:
+            state["delete"].click()
+        text = question.call_args[0][1]
+        for part in ("Xóa 5 dòng?", "• Live 1", "• Tải dở", "File video được giữ nguyên", "2 lượt tải Google Drive sẽ bị hủy"):
+            self.assertIn(part, text)
+        self.assertEqual((state["delete"].text(), state["delete"].isEnabled()), ("Đang xóa 0/5", False))
+        order = [name for name, *_rest in self.bridge.calls if name in {"delete", "cancel-drive-job", "dismiss-drive-job"}]
+        self.assertEqual(order, ["cancel-drive-job"], "the next one waits for the answer")
+        self.window.delete_checked("stream")  # a second click starts nothing
+        self.bulk_calls("cancel-drive-job")[-1][1]["success"](None)
+        self.assertEqual(self.bulk_calls("dismiss-drive-job")[-1][0], {"jobId": "j2"})
+        self.bulk_calls("dismiss-drive-job")[-1][1]["success"](None)
+        self.bulk_calls("delete")[-1][1]["success"](None)
+        self.assertEqual(self.bulk_calls("delete")[-1][0], {"id": 2})
+        self.bulk_calls("delete")[-1][1]["failure"]("Vui lòng dừng trước khi xóa")
+        self.bulk_calls("delete")[-1][1]["success"](None)
+        self.assertEqual([params["id"] for params, _callbacks in self.bulk_calls("delete")], [1, 2, 3])
+        self.assertIn("Live 2 (Vui lòng dừng trước khi xóa)", self.window.error_banner.text())
+        self.assertIn("4/5", self.window.statusBar().currentMessage())
+        self.assertEqual((state["running"], table.checked), (None, set()))
+
+    def test_bulk_delete_stops_when_the_engine_is_gone(self):
+        self.many("Ready", "Ready", "Ready")
+        self.window.check_everything("stream")
+        with patch.object(self.window, "confirm", return_value=True):
+            self.window.delete_checked("stream")
+        self.window.handle_event("backend-exit", {"message": "mất kết nối"})
+        self.bulk_calls("delete")[-1][1]["failure"]("mất kết nối")
+        self.assertEqual(len(self.bulk_calls("delete")), 1)
+        self.assertIsNone(self.window.bulk["stream"]["running"])
+        self.assertIn("2 mục chưa xóa vì mất kết nối engine", self.window.error_banner.text())
+
+    def test_videos_in_use_cannot_be_ticked_and_the_size_is_shown(self):
+        self.window.show()
+        self.window.show_page(1)
+        APP.processEvents()
+        self.window.set_videos({"videos": [{"name": f"v{number}.mp4", "path": f"C:/kho/v{number}.mp4", "sizeBytes": 1024 ** 3, "source": "managed",
+                                            "inUse": number == 2, "deletable": number != 2} for number in range(1, 5)]})
+        table, state = self.window.video_table, self.window.bulk["video"]
+        QTest.mouseClick(table.horizontalHeader().viewport(), Qt.LeftButton, pos=QPoint(22, 20))
+        self.assertEqual(table.checked, {f"C:/kho/v{number}.mp4" for number in (1, 3, 4)})
+        self.assertEqual(state["delete"].text(), "Xóa 3 video")
+        with patch.object(self.window, "confirm", return_value=True) as question:
+            state["delete"].click()
+        self.assertIn("Xóa 3 video (3", question.call_args[0][1])
+        self.assertIn("không thể hoàn tác", question.call_args[0][1])
+        for _ in range(3):
+            self.bulk_calls("delete-video")[-1][1]["success"](None)
+        self.assertEqual([params["path"] for params, _callbacks in self.bulk_calls("delete-video")], [f"C:/kho/v{number}.mp4" for number in (1, 3, 4)])
+
+    def test_bulk_bar_fits_the_smallest_window(self):
+        self.window.resize(1120, 680)
+        self.many(*["Ready"] * 120)
+        self.window.stream_table.toggle_page()
+        for page, kind in ((0, "stream"), (1, "video")):
+            self.window.show_page(page)
+            if kind == "video":
+                self.window.set_videos({"videos": [{"name": f"v{number}.mp4", "path": f"C:/kho/v{number}.mp4", "deletable": True} for number in range(120)]})
+                self.window.video_table.toggle_page()
+            APP.processEvents()
+            state = self.window.bulk[kind]
+            for name in ("all", "clear", "delete"):
+                self.assertTrue(state[name].isVisible())
+                self.assertGreaterEqual(state[name].width(), state[name].sizeHint().width(), (kind, name))
+            right = state["bar"].mapTo(self.window, state["bar"].rect().topRight()).x()
+            self.assertLess(right, self.window.width())
+            self.assertEqual(state["table"].horizontalScrollBar().maximum(), 0)
 
     def test_status_actions_and_no_secret_in_table(self):
         for state, editable, start, stop in (("Ready", True, True, False), ("Live", False, False, True),

@@ -1,6 +1,34 @@
 # Architecture validation and migration evidence
 
-## Current version: 1.8.0 — 2026-12-22 (source; not packaged yet)
+## Current version: 1.8.0 — 2026-12-25 (source; not packaged yet)
+
+### 1.8.0 real VPS and YouTube — 2026-12-24/25
+
+Operator's VPS: Windows Server 2012 R2 Datacenter on QEMU, 4 vCPU 2.4 GHz, 8 GB RAM, running from source. Lengths are what YouTube shows; engine figures come from its logs. This supersedes the "not verified" notes below for the points it covers.
+
+| Live | Wanted | YouTube |
+|---|---|---|
+| Timed, one 4K H.265 video | 10:00 | 10:00 |
+| Single pass, one 1080p 20.5 Mbps video | 10:00 | 10:02 |
+| 24/7 list, stopped by hand after 15:52 | - | 15:51 |
+| Timed list mixing 4K and 1080p | 15:00 | 14:42 |
+| Single-pass list mixing 4K and 1080p | 16:00 | 14:40 |
+| Timed list, two 1080p videos (batch) | 25:00 | 24:59 |
+| Single-pass list, three 4K videos (batch) | 6:00 | 5:58 |
+
+- With the send buffer sized from the bitrate, five lives of 20-24 Mbps ran together at 0.99-1.01x; the same 20.5 Mbps video had run at 0.89x before it. H.265 as enhanced RTMP `hvc1` was accepted.
+- Five lives: 25% CPU on average (32% peak), 145 Mbps on the wire for 106 Mbps of source, at most 0.02% of segments sent again. The network use is about 1.37 times the source bitrate (small RTMPS records).
+- Mixed lists came out 18 s and 80 s short on YouTube although all media was sent without a reconnect; lists of one kind were within 2 s. Mixing is the likely cause, seen in one run each, not proven. The app warns and does not refuse.
+- Batch scheduling armed two lives that started on their minute; eight Google Drive videos were downloaded and checked on that host.
+
+Not verified there: network loss and reboot during a live, more than five lives at once, the MSI. Telegram delivery failed on that host because its token is rejected.
+
+### 1.8.0 deleting many rows — 2026-12-25
+
+- Tier 1 in parallel groups: 324 backend, 49 packaging/devtools, 98 client/Qt (7 new), audits, both smokes; nothing skipped.
+- Tier 2, real window and real daemon on temporary data, five runs: of 12 lives the 2 armed ones could not be ticked and stayed, 10 were deleted; of 5 videos the 2 in use stayed on disk, 3 files were removed.
+
+Not verified: Server 2012 R2.
 
 ### 1.8.0 live speed in the machine window — 2026-12-25
 

@@ -45,6 +45,7 @@ Qt 5 Widgets DLLs and qwindows platform plugin are dynamically linked; Qt/Python
 | Service | Protocol/direction | Owner |
 |---|---|---|
 | YouTube ingest | Outbound RTMPS; fixed base plus sensitive stream key | `backend/media.py`, `backend/manager.py` |
+| YouTube ingest latency | TCP connect to `a.rtmps.youtube.com:443` every 30 s while the UI is open; nothing is sent | `streamnexa_ui/machine.py` |
 | Public Google Drive file | HTTPS with connect/read timeout, disk guard and cancel; playlist link check uses `Range: bytes=0-0` | `backend/downloads.py`, `backend/drive_fetch.py`, `backend/engine.py` |
 | Telegram Bot API | HTTPS; DPAPI settings, bounded notification retries | `backend/telegram.py`, `backend/daemon.py`, supervisor alerts |
 | BotFather help | Fixed HTTPS URL opened in system browser on explicit click | `streamnexa_ui/app.py`; no embedded browser |

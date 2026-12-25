@@ -3,10 +3,10 @@
   "auditedAt": "2026-12-25",
   "description": "Architecture-relevant source baseline; excludes generated artifacts, binaries, dependencies, secrets and runtime data.",
   "sourceFileCount": 111,
-  "aggregateSha256": "677fdd918ab75234ec9ffe5635bf9730014101815773dc330299da0b747a8e7f",
+  "aggregateSha256": "2db0de2e396afe026eeac8cc2cd511873d2fc3f7b11899876035f9e8dd03140a",
   "files": {
     ".gitignore": "e46c1c894c03206124631578a3bf7048cae9b5befdf61f95a3fd8c4d660b1c4a",
-    "README.md": "02ca56708315af5f6cc88bbaa0a34581a45a06f8a46881fc1bc6552d6ee525c1",
+    "README.md": "4451deffbc1b56b1cb825aa5f29d9408b74d4cf74d6c0d9599cb6f383fef80ef",
     "backend/__init__.py": "bab89fa51df56cd41ae965ce18161bfa1b9b19e378797b65ff4823d68a1f8c7a",
     "backend/atomic_store.py": "4fb3698b3e9e508dd7ef9ca8b267ba3e104e41beec82edddd83b68a11c71d26a",
     "backend/batch.py": "6c16c8f12fdb259a1d95fc3c4ce304b2b757a5fc9eca15ba2029060f2ced8f0b",
@@ -97,7 +97,7 @@
     "run.bat": "33d7876e17ca5eee76937d8720de2f88656191d8dec1c200eec27e978adff335",
     "streamnexa_ui/__init__.py": "7e2370486cad3aedbed5fa7875e77c7c917b01bc5a3cf3461e9df0c0bb7c9313",
     "streamnexa_ui/__main__.py": "773fcd461311022e64467ac0b14cb0c55d9af13e111a3aff8ba57a95fa06e021",
-    "streamnexa_ui/app.py": "4eedfa6b34667e76b8c5858b97800a58b258c4b99b9006c092370090d077651a",
+    "streamnexa_ui/app.py": "2bed09ca31e7642651b5dd64f9b59a7d0d034a3f851e75ccaba63d300c9aa7a6",
     "streamnexa_ui/batch.py": "8ff66da8621d6bd5b31ccde47dd01f21e925f1d6bd4ead67a7b50c764389aca8",
     "streamnexa_ui/bridge.py": "0a3cc29c0f8f00c67dac28da1b5637f6b7373b77d90bbe79b0b9e276af59698d",
     "streamnexa_ui/client.py": "5c6bf54520ea87f70dd9c6820a8a1a6952805ff68269ebe858bcb8ea94aed855",
@@ -108,13 +108,13 @@
     "streamnexa_ui/runtime.py": "42a56ba13cab573a78a0b170e72091e4c8e6326f6818b3409339f492ebc49a1f",
     "streamnexa_ui/sheet.py": "f1030c3b8b09ecfa6a76127e36b87a412e2a2a8253b9620029d91358d94ff0e9",
     "streamnexa_ui/theme.py": "fbe8ef66f4e11b2ae5b644962f5d72476f9cebe0bcbc93aaa0a6a4c878dc5322",
-    "streamnexa_ui/widgets.py": "152fe3c416051e166652b35504efde66cb0e6be4cbf659ca8e851f8f2966abc2",
+    "streamnexa_ui/widgets.py": "5b88704b751992fa90c5d6444bce868dda3a4ff9226eeaafd9ae854497c71136",
     "tests/__init__.py": "5c076e2ed11ffe830306d89a0f06da6b4bba584470b56d1738d07b8f2a2e6b17",
     "tests/test_batch_ui.py": "1de6812d12b38aec30bbfc7de89bc3729771d181f68ccb607f1378ba69a5aa99",
     "tests/test_client.py": "c01fa4275b8bf8c4aa8aa04e629b8cf8dade7b1a8e8896c530c3b0d34abaa25c",
     "tests/test_devtools.py": "2c604911cd7dc706031a2fcb1d0187db0a58073b6a957a1a0392899a8108b0c5",
     "tests/test_machine.py": "2d2852c48ca729bcf3af920c33b9c08f93aa300b1e77267e065810c38c6c4c33",
     "tests/test_packaging.py": "62f65f7c1e774f96f7718c1a8bdd22c178fa31dcab7ee7dbdfdaf4e21e888b4d",
-    "tests/test_qt_ui.py": "1232d17b05016a4798d1ff0032ca407c472d58ca41266d5488f0abf2754da013"
+    "tests/test_qt_ui.py": "b78cc30e4e0d20b23236b2eff30a05e3ce1418fb579d46fe1093598a125b1ecf"
   }
 }

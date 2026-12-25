@@ -8,16 +8,18 @@ from __future__ import annotations
 
 from typing import Callable, Iterable
 
-from PySide2.QtCore import QAbstractTableModel, QModelIndex, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide2.QtCore import QAbstractTableModel, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide2.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide2.QtWidgets import (QAbstractItemView, QButtonGroup, QFrame, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QMessageBox, QPushButton, QSizePolicy, QStyle, QStyledItemDelegate,
                                QTableView, QVBoxLayout, QWidget)
 
-from .theme import ACCENT, ACCENT_SOFT, DIVIDER, MUTED, SURFACE, TEXT, TONES, TRACK
+from .theme import ACCENT, ACCENT_SOFT, BORDER, BORDER_STRONG, DIVIDER, GROUND, MUTED, SURFACE, SURFACE_ALT, TEXT, TONES, TRACK
 
 ROW_HEIGHT = 52
 HEADER_HEIGHT = 40
+CHECK_WIDTH = 38  # tick box area at the start of a checkable table
+CHECK_CENTER = 22
 
 
 # ---------------------------------------------------------------- icons
@@ -481,6 +483,22 @@ class RowsModel(QAbstractTableModel):
             self.endResetModel()
 
 
+def draw_check(painter: QPainter, center: QPoint, state: str, enabled: bool = True) -> None:
+    """A 16 px check box: 'off', 'on' or 'some' (part of the rows)."""
+    box = QRectF(center.x() - 8, center.y() - 8, 16, 16)
+    filled = state != "off"
+    painter.setPen(QPen(QColor(ACCENT if filled else BORDER_STRONG if not enabled else "#9AA8B9"), 1.4))
+    painter.setBrush(QColor(ACCENT if filled else SURFACE if enabled else GROUND))
+    painter.drawRoundedRect(box, 4, 4)
+    if filled:
+        painter.setPen(QPen(QColor("#FFFFFF"), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        x, y = box.x(), box.y()
+        if state == "on":
+            painter.drawPolyline([QPointF(x + 4, y + 8.3), QPointF(x + 7, y + 11.2), QPointF(x + 12, y + 5.2)])
+        else:
+            painter.drawLine(QPointF(x + 4.5, y + 8), QPointF(x + 11.5, y + 8))
+
+
 class RowDelegate(QStyledItemDelegate):
     """Paints the design's table cells: two-line titles, pills, meters, tones."""
     PAD = 14
@@ -499,6 +517,11 @@ class RowDelegate(QStyledItemDelegate):
         painter.setPen(QPen(QColor(DIVIDER), 1))
         painter.drawLine(rect.bottomLeft(), rect.bottomRight())
         inner = rect.adjusted(self.PAD, 0, -self.PAD if column == model.columnCount() - 1 else -8, 0)
+        table = self.parent()
+        if column == 0 and getattr(table, "checkable", False):
+            draw_check(painter, QPoint(rect.left() + CHECK_CENTER, rect.center().y()), "on" if row["key"] in table.checked else "off",
+                       bool(row.get("checkable")))
+            inner.setLeft(rect.left() + CHECK_WIDTH)
         text = str(row["cells"][column])
         base = QFont(option.font)
         base.setPixelSize(13)
@@ -568,13 +591,55 @@ class RowDelegate(QStyledItemDelegate):
         return QSize(80, ROW_HEIGHT)
 
 
+class CheckHeader(QHeaderView):
+    """The first title carries the box that ticks every row of the page."""
+    def __init__(self, table: "DataTable") -> None:
+        super().__init__(Qt.Horizontal, table)
+        self.table = table
+
+    def paintSection(self, painter: QPainter, rect: QRect, section: int) -> None:  # noqa: N802
+        if section != 0:
+            super().paintSection(painter, rect, section)
+            return
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.fillRect(rect, QColor(SURFACE_ALT))
+        painter.setPen(QPen(QColor(BORDER), 1))
+        painter.drawLine(rect.bottomLeft(), rect.bottomRight())
+        draw_check(painter, QPoint(rect.left() + CHECK_CENTER, rect.center().y()), self.table.page_state(),
+                   any(row.get("checkable") for row in self.table.rows_model.rows))
+        font = QFont(self.font())
+        font.setPixelSize(12)
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(QColor(MUTED))
+        painter.drawText(rect.adjusted(CHECK_WIDTH, 0, -4, 0), int(Qt.AlignVCenter | Qt.AlignLeft), self.table.rows_model.headers[0])
+        painter.restore()
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.LeftButton and event.pos().x() < CHECK_WIDTH:
+            self.table.toggle_page()
+        else:
+            super().mousePressEvent(event)
+
+
 class DataTable(QTableView):
-    """Fixed-height rows, proportional columns, never a scrollbar: pages fit the viewport."""
+    """Fixed-height rows, proportional columns, never a scrollbar: pages fit the viewport.
+
+    With `checkable`, rows carry a box at the start of the first column. Ticks are row keys, so they
+    survive paging and refreshes; a row that may not be removed (`row["checkable"]` false) cannot be ticked.
+    """
     capacityChanged = Signal(int)
+    checksChanged = Signal()
 
     def __init__(self, headers: list[str], widths: list[int], *, row_height: int = ROW_HEIGHT,
-                 right: Iterable[int] = (), parent: QWidget | None = None) -> None:
+                 right: Iterable[int] = (), parent: QWidget | None = None, checkable: bool = False) -> None:
         super().__init__(parent)
+        self.checkable = checkable
+        self.checked: set[str] = set()
+        self.anchor = ""  # last box clicked, for Shift
+        if checkable:
+            self.setHorizontalHeader(CheckHeader(self))
         self.row_height = row_height
         self.widths = widths
         self.rows_model = RowsModel(headers, self)
@@ -602,6 +667,59 @@ class DataTable(QTableView):
         header.setMinimumSectionSize(40)
         self.capacity = 0
         self.overlay: QWidget | None = None
+
+    # ------------------------------------------------------------------ ticks
+    def set_checks(self, keys: Iterable[str]) -> None:
+        keys = set(keys)
+        if keys != self.checked:
+            self.checked = keys
+            self.checksChanged.emit()
+        self.viewport().update()
+        self.horizontalHeader().viewport().update()
+
+    def page_state(self) -> str:
+        keys = {row["key"] for row in self.rows_model.rows if row.get("checkable")}
+        return "off" if not keys & self.checked else "on" if keys <= self.checked else "some"
+
+    def toggle_page(self) -> None:
+        keys = {row["key"] for row in self.rows_model.rows if row.get("checkable")}
+        self.set_checks(self.checked - keys if self.page_state() == "on" else self.checked | keys)
+
+    def toggle_row(self, number: int, extend: bool = False) -> None:
+        rows = self.rows_model.rows
+        if not 0 <= number < len(rows) or not rows[number].get("checkable"):
+            return
+        key = rows[number]["key"]
+        start = next((index for index, row in enumerate(rows) if row["key"] == self.anchor), None)
+        if extend and start is not None:
+            low, high = sorted((start, number))
+            self.set_checks(self.checked | {row["key"] for row in rows[low:high + 1] if row.get("checkable")})
+        else:
+            self.set_checks(self.checked ^ {key})
+        self.anchor = key
+
+    def _box_at(self, event) -> int:
+        """Row whose box is under the pointer, else -1."""
+        index = self.indexAt(event.pos())
+        return index.row() if self.checkable and index.isValid() and index.column() == 0 and event.pos().x() < CHECK_WIDTH else -1
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.LeftButton and (number := self._box_at(event)) >= 0:
+            self.toggle_row(number, bool(event.modifiers() & Qt.ShiftModifier))
+        else:
+            super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        if (number := self._box_at(event)) >= 0:
+            self.toggle_row(number)  # two quick clicks are two clicks, never "open"
+        else:
+            super().mouseDoubleClickEvent(event)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if self.checkable and event.key() == Qt.Key_Space and self.currentIndex().isValid():
+            self.toggle_row(self.currentIndex().row())
+        else:
+            super().keyPressEvent(event)
 
     def set_overlay(self, widget: QWidget) -> None:
         widget.setParent(self.viewport())

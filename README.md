@@ -55,12 +55,13 @@ git pull
 | Phát một lượt | Hết video, hoặc hết video cuối của danh sách |
 
 - **Lưu cấu hình không tự phát.** Live chỉ chạy khi bạn bấm Bắt đầu hoặc Lưu & kích hoạt lịch.
-- **Phát đủ thời lượng.** Mất mạng, mất điện hay mạng chậm thì ứng dụng phát bù phần còn thiếu, thường chỉ lệch vài giây. Gián đoạn vượt quỹ phục hồi (mặc định 30 phút) thì live dừng và báo lại.
+- **Phát đủ thời lượng.** Mất mạng hay mất điện thì ứng dụng phát bù phần còn thiếu, thường chỉ lệch vài giây. Gián đoạn vượt quỹ phục hồi (mặc định 30 phút) thì live dừng và báo lại.
 - **Phát tiếp đúng chỗ.** Sau khi gián đoạn, live nối lại ở vị trí đang dở, có thể lặp lại vài giây. Nếu rớt nhiều lần, ứng dụng tự cân phần lặp để tổng thời lượng vẫn đúng.
 
 ### Danh sách phát và Google Drive
 
 - Phát nối 2–200 video, theo thứ tự hoặc ngẫu nhiên. Mỗi lần chuyển video có một khoảng nối ngắn. Video hỏng hoặc bị mất được bỏ qua.
+- **Mỗi danh sách chỉ nên có một loại video** (toàn 4K hoặc toàn 1080p). Khi trộn, YouTube từng hiện thiếu 18–80 giây dù ứng dụng đã gửi đủ; ứng dụng có cảnh báo nhưng không chặn.
 - Dán nhiều link Google Drive, mỗi dòng một link: ứng dụng tải và kiểm tra ngay lúc tạo danh sách, không chờ tới giờ live.
 - Link chưa chia sẻ công khai, file không phải video hoặc sai định dạng được báo sớm kèm lý do.
 - Video đã tải nằm trong kho của ứng dụng, nên lúc phát không còn phụ thuộc Drive.
@@ -73,13 +74,19 @@ git pull
 - App kiểm tra từng dòng và báo lý do: thiếu thông tin, video hỏng, giờ đã qua, hai live trùng khóa và trùng giờ.
 - Bản nháp tự lưu, khóa luồng được mã hóa. Dòng chưa đạt ở lại bảng, không chặn dòng khác. Lên lịch xong có thể đóng app.
 
+### Xóa nhiều dòng
+
+- Trang Livestream và Kho video có ô tích đầu mỗi dòng. Ô ở tiêu đề tích cả trang; giữ Shift để tích một dải.
+- Live đang chạy, đang chờ lịch và video đang được dùng không tích được. App hỏi lại một lần rồi xóa lần lượt và báo mục nào chưa xóa được.
+
 ### Giữ live ổn định
 
 - **Bù chậm:** sau một đợt nghẽn ngắn, live tự đuổi kịp ở tốc độ tối đa 1,1x.
 - **Đúng giờ khi mạng chậm:** live lặp theo thời lượng vẫn kết thúc đúng thời lượng đã nhập. Live phát một lượt không bị cắt, nên có thể dài hơn khi mạng chậm.
 - **Tự nối lại:** chỉ khi kết nối riêng của một live bị chậm kéo dài, tối đa 3 lần mỗi giờ. Nếu cả đường truyền hoặc máy quá tải, ứng dụng chỉ cảnh báo.
+- **Mỗi khóa luồng một live:** ứng dụng không cho hai live dùng chung khóa chạy trùng giờ.
 - **Server dự phòng:** tự chuyển khi server chính của YouTube không kết nối được 2 lần liên tiếp.
-- **Cảnh báo băng thông:** khai báo tốc độ upload ở ô "Upload ước tính" để được báo khi sắp vượt 80%.
+- **Cảnh báo băng thông:** khai báo tốc độ upload ở ô "Upload ước tính" để được báo khi sắp vượt 80%. Lượng gửi thật cao hơn bitrate video khoảng 37%, nên hãy chừa dư.
 - **Cửa sổ "Thông số máy":** mở cùng ứng dụng, hiện CPU, RAM, mạng, độ trễ tới YouTube. Tốc độ từng live nằm trên cùng, tự cập nhật khoảng 2 giây một lần (mượt, chậm, đang đuổi kịp, đang đứng). Log ẩn sẵn, bấm "Hiện log" khi cần, và luôn được ghi vào `logs/thong-so-may_<ngày>.log`. Đóng nhầm thì bấm "Thông số máy" ở cột trái. Khi đóng ứng dụng, việc đo cũng dừng; live vẫn chạy.
 - **Telegram:** báo khi live bắt đầu, hoàn thành, mất kết nối, phục hồi, phát chậm hoặc cần xử lý.
 
@@ -155,4 +162,5 @@ Qt 5 được giữ lại để hướng tới Windows Server 2012 R2. Quy tắc
 Kết quả nằm trong `artifacts/`: bộ cài MSI, gói ZIP và mã kiểm tra SHA-256. Máy sử dụng bộ cài không cần Python. Chương trình cài vào Program Files, dữ liệu nằm ở `C:\ProgramData\StreamNexa`.
 
 - Bộ cài chưa được ký số, nên Windows có thể hiện cảnh báo khi cài.
-- Việc cài đặt và khởi động lại trên Windows Server 2012 R2, Windows 10 và Windows 11 chưa được nghiệm thu trên máy thật. Trong gói ZIP có `KIEM-THU-WINDOWS.txt` hướng dẫn từng bước thử.
+- Chạy từ mã nguồn (`run.bat`) đã dùng thật trên một VPS Windows Server 2012 R2 với YouTube; xem [kết quả](docs/ai-context/VALIDATION.md).
+- Việc cài đặt bộ MSI và khởi động lại trên Windows Server 2012 R2, Windows 10 và Windows 11 chưa được nghiệm thu trên máy thật. Trong gói ZIP có `KIEM-THU-WINDOWS.txt` hướng dẫn từng bước thử.

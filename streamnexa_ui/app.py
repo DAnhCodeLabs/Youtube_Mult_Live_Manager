@@ -33,6 +33,7 @@ STATUS_LABELS["Finalizing"] = "Đang hoàn tất"
 STATUS_TONES = {"Live": "live", "Waiting": "info", "Retrying": "warn", "Stopping": "warn", "Finalizing": "info",
                 "Ready": "neutral", "Stopped": "neutral", "Ended": "live", "Error": "error"}
 EDITABLE = {"Ready", "Stopped", "Ended", "Error"}
+JOB_LOCKED = {"finalizing", "handoff", "activated"}
 STARTABLE = {"Ready", "Stopped"}
 STOPPABLE = {"Live", "Waiting", "Retrying", "Finalizing"}
 STREAMING = {"Live", "Retrying", "Finalizing"}
@@ -108,6 +109,7 @@ class MainWindow(QMainWindow):
         self.revisions = {"state": 0, "drive-job-state": 0}
         self.pending: set[str] = set()
         self.dialogs: set[QWidget] = set()
+        self.bulk: dict[str, dict] = {}
         self.logs_dirty = False
         self.telegram: dict = {}
         self.upload_capacity: float | None = None
@@ -263,7 +265,7 @@ class MainWindow(QMainWindow):
             row.addWidget(widget)
         return holder
 
-    def _table_card(self, table: DataTable, change: Callable, note: str) -> tuple[QFrame, QLabel, QLabel]:
+    def _table_card(self, table: DataTable, change: Callable, note: str, bulk: QWidget | None = None) -> tuple[QFrame, QLabel, QLabel]:
         frame = card()
         layout = QVBoxLayout(frame)
         layout.setContentsMargins(1, 1, 1, 1)
@@ -277,6 +279,8 @@ class MainWindow(QMainWindow):
         row.setSpacing(8)
         count = ElidedLabel(note, "muted")
         row.addWidget(count, 1)
+        if bulk is not None:
+            row.addWidget(bulk)
         previous = button("", lambda: change(-1), glyph="prev")
         following = button("", lambda: change(1), glyph="next")
         for widget, tip in ((previous, "Trang trước"), (following, "Trang sau")):
@@ -290,6 +294,91 @@ class MainWindow(QMainWindow):
         row.addWidget(following)
         layout.addWidget(footer)
         return frame, count, position
+
+    # -------------------------------------------------------------- bulk delete
+    def _bulk_bar(self, kind: str, table: DataTable) -> QWidget:
+        """Shown in the table footer while boxes are ticked."""
+        bar = QWidget()
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        everything = button("", lambda: self.check_everything(kind))
+        clear = button("Bỏ chọn", lambda: table.set_checks(()))
+        delete = button("", lambda: self.delete_checked(kind), "danger")
+        for widget in (everything, clear, delete):
+            widget.setProperty("size", "small")
+            row.addWidget(widget)
+        bar.hide()
+        self.bulk[kind] = {"table": table, "bar": bar, "all": everything, "clear": clear, "delete": delete, "rows": {}, "running": None}
+        table.checksChanged.connect(lambda: self.render_bulk(kind))
+        return bar
+
+    def keep_checks(self, kind: str, rows: list[dict]) -> None:
+        """Rows now listed (all pages, after the search). Whatever is hidden, gone or in use is no longer ticked."""
+        state = self.bulk[kind]
+        state["rows"] = {row["key"]: row for row in rows if row["checkable"]}
+        state["table"].set_checks(state["table"].checked & state["rows"].keys())
+        self.render_bulk(kind)
+
+    def check_everything(self, kind: str) -> None:
+        self.bulk[kind]["table"].set_checks(self.bulk[kind]["rows"])
+
+    def render_bulk(self, kind: str) -> None:
+        state = self.bulk[kind]
+        count, running = len(state["table"].checked), state["running"]
+        state["bar"].setVisible(bool(count or running))
+        state["all"].setText(f"Chọn cả {len(state['rows'])}")
+        state["all"].setVisible(not running and state["table"].page_state() == "on" and count < len(state["rows"]))
+        state["clear"].setVisible(not running)
+        state["delete"].setText(f"Đang xóa {running['done']}/{running['total']}" if running else f"Xóa {count} {'video' if kind == 'video' else 'dòng'}")
+        state["delete"].setEnabled(self.online and not running)
+
+    def delete_checked(self, kind: str) -> None:
+        state = self.bulk[kind]
+        rows = [state["rows"][key] for key in state["rows"] if key in state["table"].checked]
+        if not rows or state["running"] or not self.online:
+            return
+        names = "\n".join(f"• {row['cells'][0]}" for row in rows[:8]) + (f"\n• … và {len(rows) - 8} mục khác" if len(rows) > 8 else "")
+        if kind == "video":
+            size = format_bytes(sum(int(row["item"].get("sizeBytes") or 0) for row in rows))
+            title, text = "Xóa video vĩnh viễn", f"Xóa {len(rows)} video ({size})?\n\n{names}\n\nFile bị xóa khỏi ổ đĩa, không thể hoàn tác."
+        else:
+            jobs = sum(row["kind"] == "job" for row in rows)
+            title, text = "Xóa nhiều dòng", (f"Xóa {len(rows)} dòng?\n\n{names}\n\nKhông thể hoàn tác. File video được giữ nguyên."
+                                           + (f" {jobs} lượt tải Google Drive sẽ bị hủy." if jobs else ""))
+        if not self.confirm(title, text):
+            return
+        state["running"] = {"done": 0, "total": len(rows), "failed": [], "left": rows}
+        self.delete_next(kind)
+
+    def delete_next(self, kind: str) -> None:
+        """One at a time through the ordinary commands: the engine refuses what is in use, the rest goes on."""
+        state = self.bulk[kind]
+        running = state["running"]
+        self.render_bulk(kind)
+        if not running["left"] or not self.online:
+            state["running"] = None
+            removed = running["total"] - len(running["failed"]) - len(running["left"])
+            state["table"].set_checks(())
+            self.refresh_videos()
+            self.render_bulk(kind)
+            self.statusBar().showMessage(f"Đã xóa {removed}/{running['total']} {'video' if kind == 'video' else 'dòng'}.", 8000)
+            problems = running["failed"] + ([f"{len(running['left'])} mục chưa xóa vì mất kết nối engine"] if running["left"] else [])
+            if problems:
+                self.show_error(f"Còn {len(running['failed']) + len(running['left'])} mục chưa xóa được: " + "; ".join(problems[:3])
+                                + ("…" if len(problems) > 3 else ""))
+            return
+        row = running["left"].pop(0)
+
+        def finished(reason: object = None) -> None:
+            running["done"] += 1
+            if reason is not None:
+                running["failed"].append(f"{row['cells'][0]} ({reason})")
+            self.delete_next(kind)
+
+        command, params = ("delete-video", {"path": row["item"]["path"]}) if kind == "video" else self.delete_command(row)
+        if not self.request(command, params, success=lambda _result: finished(), failure=finished, key=f"bulk:{row['key']}"):
+            finished("đang có yêu cầu khác")
 
     # -------------------------------------------------------------- dashboard
     def _dashboard(self) -> tuple[QWidget, QWidget]:
@@ -305,12 +394,13 @@ class MainWindow(QMainWindow):
         layout.addLayout(kpis)
         body = QHBoxLayout()
         body.setSpacing(16)
-        self.stream_table = DataTable(["Livestream", "Chế độ", "Bắt đầu", "Tiến độ", "Trạng thái"], [24, 21, 17, 18, 20])
+        self.stream_table = DataTable(["Livestream", "Chế độ", "Bắt đầu", "Tiến độ", "Trạng thái"], [27, 20, 16, 17, 20], checkable=True)
         self.stream_model = self.stream_table.rows_model
         self.stream_table.selectionModel().selectionChanged.connect(self.selection_changed)
         self.stream_table.doubleClicked.connect(self.edit_selected)
         self.stream_table.capacityChanged.connect(lambda rows: self.set_page_size("stream", rows))
-        table_card, self.stream_count, self.stream_position = self._table_card(self.stream_table, self.change_stream_page, "")
+        table_card, self.stream_count, self.stream_position = self._table_card(
+            self.stream_table, self.change_stream_page, "", self._bulk_bar("stream", self.stream_table))
         self.empty = label("Chưa có livestream. Chọn “Thêm live” để lưu cấu hình đầu tiên.", "muted")
         self.empty.setAlignment(Qt.AlignCenter)
         self.stream_table.set_overlay(self.empty)
@@ -430,11 +520,12 @@ class MainWindow(QMainWindow):
         for widget in (self.kpi_videos, self.kpi_size, self.kpi_disk, self.kpi_in_use):
             kpis.addWidget(widget, 1)
         layout.addLayout(kpis)
-        self.video_table = DataTable(["Tên video", "Dung lượng", "Cập nhật", "Nguồn", "Trạng thái"], [40, 12, 18, 15, 15], right=(1,))
+        self.video_table = DataTable(["Tên video", "Dung lượng", "Cập nhật", "Nguồn", "Trạng thái"], [40, 12, 18, 15, 15], right=(1,), checkable=True)
         self.video_model = self.video_table.rows_model
         self.video_table.selectionModel().selectionChanged.connect(self.update_actions)
         self.video_table.capacityChanged.connect(lambda rows: self.set_page_size("video", rows))
-        table_card, self.video_count, self.video_position = self._table_card(self.video_table, self.change_video_page, "")
+        table_card, self.video_count, self.video_position = self._table_card(
+            self.video_table, self.change_video_page, "", self._bulk_bar("video", self.video_table))
         layout.addWidget(table_card, 1)
         self.video_search = SearchField("Tìm video…", 220)
         self.video_search.textChanged.connect(lambda _text: self.change_video_page(-10_000))
@@ -895,7 +986,10 @@ class MainWindow(QMainWindow):
                "cells": [name, duration, start, progress[2] if progress else progress_text, state],
                "tooltips": [f"{name}\n{video}", duration, start_details,
                             (progress[2] if progress else progress_text) + (f"\n{remaining_text}" if remaining_text else ""), state],
-               "sub": {0: video}, "pill": {4: pill}, "tone": {3: tone}}
+               "sub": {0: video}, "pill": {4: pill}, "tone": {3: tone},
+               "checkable": status in EDITABLE if kind == "stream" else status not in JOB_LOCKED}
+        if not row["checkable"]:
+            row["tooltips"][0] += "\nChưa xóa được: hãy dừng hoặc hủy lịch trước." if kind == "stream" else "\nChưa hủy được ở bước này."
         if progress:
             row["progress"] = {3: progress}
         if kind == "job" and short:
@@ -914,6 +1008,7 @@ class MainWindow(QMainWindow):
         size = self.page_sizes["stream"]
         visible, self.stream_page, pages = paginate(rows, self.stream_page, size)
         self.replace_rows(self.stream_table, self.stream_model, visible)
+        self.keep_checks("stream", rows)
         first = self.stream_page * size + 1 if rows else 0
         self.stream_count.setText(f"Hiển thị {first}–{first + len(visible) - 1 if rows else 0} / {len(rows)}")
         self.stream_position.setText(f"{self.stream_page + 1} / {pages}")
@@ -1069,7 +1164,9 @@ class MainWindow(QMainWindow):
         self.edit_button.setEnabled(self.online and is_stream and status in EDITABLE and not busy)
         self.start_button.setEnabled(self.online and not busy and ((is_stream and status in STARTABLE) or (once_job and not item.get("armed") and status != "error")))
         self.stop_button.setEnabled(self.online and not busy and ((is_stream and status in STOPPABLE) or (once_job and bool(item.get("armed")))))
-        self.delete_button.setEnabled(self.online and bool(row) and not busy and (status in EDITABLE if is_stream else status not in {"finalizing", "handoff", "activated"}))
+        self.delete_button.setEnabled(self.online and bool(row) and not busy and (status in EDITABLE if is_stream else status not in JOB_LOCKED))
+        for kind in self.bulk:
+            self.render_bulk(kind)
         self.delete_button.setText("Xóa" if is_stream or not row else "Hủy tải")
         # One primary control: Stop while streaming/armed, otherwise Start.
         stopping = self.stop_button.isEnabled() or (is_stream and status in {"Stopping"})
@@ -1174,21 +1271,26 @@ class MainWindow(QMainWindow):
         if self.confirm("Xác nhận điều khiển", text):
             self.request(command, {"id": item["id"], "playbackMode": item.get("playbackMode")}, key=row["key"])
 
+    @staticmethod
+    def delete_command(row: dict) -> tuple[str, dict]:
+        item = row["item"]
+        if row["kind"] == "job":
+            return "dismiss-drive-job" if item.get("status") == "error" else "cancel-drive-job", {"jobId": item["clientId"]}
+        return "delete", {"id": item["id"]}
+
     def delete_selected(self) -> None:
         row = self.selected(self.stream_table, self.stream_model)
         if not row or not self.online:
             return
         item = row["item"]
+        command, params = self.delete_command(row)
         if row["kind"] == "job":
-            if item.get("status") in {"finalizing", "handoff", "activated"}:
+            if item.get("status") in JOB_LOCKED:
                 return
-            command = "dismiss-drive-job" if item.get("status") == "error" else "cancel-drive-job"
-            params = {"jobId": item["clientId"]}
             text = "Hủy hoặc bỏ tác vụ Google Drive này?"
         else:
             if item.get("status") not in EDITABLE:
                 return
-            command, params = "delete", {"id": item["id"]}
             text = f"Xóa cấu hình “{item.get('name')}”? File video được giữ nguyên."
         if self.confirm("Xác nhận", text):
             self.request(command, params, key=row["key"], success=lambda _result: self.refresh_videos())
@@ -1214,12 +1316,13 @@ class MainWindow(QMainWindow):
             source = "Kho quản lý" if video.get("source") == "managed" else "Đã cấu hình"
             status, tone = ("Đang dùng", "live") if video.get("inUse") else ("Sẵn sàng", "neutral")
             folder = str(Path(str(video.get("path") or "")).parent)
-            rows.append({"key": str(video.get("path")), "item": video, "sub": {0: folder}, "pill": {4: tone}, "right": (1,),
+            rows.append({"key": str(video.get("path")), "item": video, "checkable": bool(video.get("deletable")), "sub": {0: folder}, "pill": {4: tone}, "right": (1,),
                          "cells": [name, format_bytes(video.get("sizeBytes", 0)), modified, source, status],
-                         "tooltips": [f"{name}\n{video.get('path')}", format_bytes(video.get("sizeBytes", 0)), modified, source, status]})
+                         "tooltips": [f"{name}\n{video.get('path')}" + ("" if video.get("deletable") else "\nKhông xóa được: đang được dùng hoặc nằm ngoài kho."), format_bytes(video.get("sizeBytes", 0)), modified, source, status]})
         size = self.page_sizes["video"]
         visible, self.video_page, pages = paginate(rows, self.video_page, size)
         self.replace_rows(self.video_table, self.video_model, visible)
+        self.keep_checks("video", rows)
         first = self.video_page * size + 1 if rows else 0
         self.video_count.setText(f"Hiển thị {first}–{first + len(visible) - 1 if rows else 0} / {len(rows)} · bảo trì tự động không bao giờ xóa video")
         self.video_position.setText(f"{self.video_page + 1} / {pages}")
