@@ -186,7 +186,7 @@ All paths below are relative to the active data root.
 | `engine.lock` | daemon instance lock | process-owned exclusive data-root lock; no sensitive payload | OS releases lock after close/crash; file may remain |
 | `logs/operations.jsonl*` | daemon journal | whitelisted/redacted lifecycle, operations and telemetry | 10 MiB file, 5 backups |
 | `logs/engine-daemon.log*` | daemon | daemon transport/delivery diagnostics | 10 MiB file, 2 backups |
-| `logs/<stream-attempt>.log*` | manager/resource guard | redacted FFmpeg stderr | 10 MiB each, 5 backups; aggregate quota/retention maintenance |
+| `logs/<live-session>.log*` | `live_log.py` | one file per live session over videos, reconnects and engine restarts (its name is `logFile` in the session intent); `_log(..., stream=...)` routes a line to it, stream key redacted | 10 MiB each, 5 backups; 7 days/512 MiB maintenance, which also removes empty files left by older versions |
 | `videos/` | downloader/user | managed completed media and temporary `.part` files | completed video not auto-deleted |
 
 This repository has no relational/document database and no migration framework. JSON readers plus tests are the compatibility layer.

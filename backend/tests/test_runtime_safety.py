@@ -38,6 +38,7 @@ class RuntimeSafetyTests(unittest.IsolatedAsyncioTestCase):
             for stream in manager.streams.values():
                 if stream.deadline_task:
                     stream.deadline_task.cancel()
+                manager._close_live_log(stream)
             manager.process_job.close()
         self.environment.stop()
         self.temporary.cleanup()

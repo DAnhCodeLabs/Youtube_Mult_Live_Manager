@@ -194,7 +194,7 @@ def format_lifecycle_notification(payload: dict[str, Any]) -> TelegramNotificati
         facts = [f"Nguyên nhân: <b>{_reason(payload)}</b>",
                  f"Lần thử <b>{retry_count}</b> · tiếp theo lúc {_when(payload.get('retryAt'))}"]
     elif kind == "recovered":
-        line = f"Gián đoạn: <b>{_span(payload.get('downtimeMs'))}</b> · sau {retry_count} lần thử"
+        line = f"Gián đoạn: <b>{_span(payload.get('downtimeMs'))}</b>" + (f" · sau {retry_count} lần thử" if retry_count else "")
         facts = [line]
         total = payload.get("totalDowntimeMs")
         if isinstance(total, int) and total > int(payload.get("downtimeMs") or 0):
@@ -233,10 +233,10 @@ def format_lifecycle_notification(payload: dict[str, Any]) -> TelegramNotificati
 # Speed protection (category "speed"): icon, title, whether the last sentence is an operator action.
 SPEED_HEADERS = {
     "slow": ("🐢", "Phát chậm", False),
-    "uplink": ("🐢", "Đường truyền quá tải", True),
+    "uplink": ("🐢", "Nhiều live cùng phát chậm", True),
     "slow_reconnect": ("🔁", "Tự nối lại vì phát chậm", False),
     "slow_recovered": ("✅", "Tốc độ phát ổn định", False),
-    "uplink_ok": ("✅", "Đường truyền ổn định", False),
+    "uplink_ok": ("✅", "Các live hết phát chậm", False),
     "slow_exhausted": ("❗", "Phát chậm cần xử lý", True),
 }
 

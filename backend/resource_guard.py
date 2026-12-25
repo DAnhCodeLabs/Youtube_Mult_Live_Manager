@@ -304,7 +304,8 @@ def maintain_storage(data_root: Path, active_log_paths: Iterable[Path] = ()) -> 
                 stream_logs.append(path)
         for path in stream_logs:
             try:
-                if now - path.stat().st_mtime > RETENTION_SECONDS:
+                # Empty ones are left from versions before 1.8 wrote one file per live.
+                if path.stat().st_size == 0 or now - path.stat().st_mtime > RETENTION_SECONDS:
                     remove_file(path)
             except OSError:
                 continue

@@ -15,13 +15,29 @@ Operator's VPS: Windows Server 2012 R2 Datacenter on QEMU, 4 vCPU 2.4 GHz, 8 GB 
 | Single-pass list mixing 4K and 1080p | 16:00 | 14:40 |
 | Timed list, two 1080p videos (batch) | 25:00 | 24:59 |
 | Single-pass list, three 4K videos (batch) | 6:00 | 5:58 |
+| Six at once: timed list, five 1080p videos | 1:00:00 | 59:58 |
+| Six at once: single-pass list, five 1080p videos | 50:00 | 49:59 |
+| Six at once: timed list, three 4K videos | 45:00 | 45:01 |
+| Six at once: single-pass list, three 4K videos | 6:00 | 6:03 |
+| Six at once: 24/7 lists, 1080p / 4K, stopped after 2:34:50 / 2:34:46 | - | 2:34:50 / 2:34:43 |
 
 - With the send buffer sized from the bitrate, five lives of 20-24 Mbps ran together at 0.99-1.01x; the same 20.5 Mbps video had run at 0.89x before it. H.265 as enhanced RTMP `hvc1` was accepted.
 - Five lives: 25% CPU on average (32% peak), 145 Mbps on the wire for 106 Mbps of source, at most 0.02% of segments sent again. The network use is about 1.37 times the source bitrate (small RTMPS records).
 - Mixed lists came out 18 s and 80 s short on YouTube although all media was sent without a reconnect; lists of one kind were within 2 s. Mixing is the likely cause, seen in one run each, not proven. The app warns and does not refuse.
 - Batch scheduling armed two lives that started on their minute; eight Google Drive videos were downloaded and checked on that host.
 
-Not verified there: network loss and reboot during a live, more than five lives at once, the MSI. Telegram delivery failed on that host because its token is rejected.
+- Six lives: 26% CPU on average (47% peak, when several 4K lives change video in the same second), 149 Mbps on average, 186 at most; no reconnect in 125 hand-overs of 0.16-0.23 s.
+
+Not verified there: network loss and reboot during a live, more than six lives at once, the MSI. Telegram delivery failed on that host because its token is rejected.
+
+### 1.8.0 one log file per live — 2026-12-25
+
+- Cause: every FFmpeg start had its own file, so six real lives left 131 stream logs, all but one empty (78 from one 4K 24/7 list of 2-minute videos). Now one file per session.
+- Wrong or misleading reports corrected on the way: a slow live blamed the upload; "Đường truyền quá tải" for a cause that is only likely; a promised reconnect the limits rule out; 0 reconnects after a manual stop; a deviation of minus one hour when merely scheduled; a stall logged up to a whole video late; the time the engine was off left out of the interruption; the announced end not moved after an interruption; a live that expired while the engine was off ended silently; empty `requestedStartAt` after a restart.
+- Tier 1 in parallel groups: 340 backend (16 new), 49 packaging/devtools, 98 client/Qt, audits, both smokes; nothing skipped. In the full run `test_timed_live_on_a_slow_link_ends_on_time` missed its 1.0 s tolerance by 3 ms and passed alone. Four runs each side by side: this version 4/4, the previous commit 3/4 (31.17 s), so it is existing jitter on a busy machine; the tolerance is unchanged.
+- Tier 2, real daemon process on temporary data with cuts of the operator's 1080p videos, six lives in the three modes over loopback ingest, one connection dropped and the engine killed once: six stream logs, each continued after the restart, no key in any file. The interruption shown includes the seconds the engine was off.
+
+Not verified: Server 2012 R2, a packaged build.
 
 ### 1.8.0 deleting many rows — 2026-12-25
 

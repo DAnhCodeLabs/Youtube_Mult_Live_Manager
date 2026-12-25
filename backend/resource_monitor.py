@@ -124,6 +124,7 @@ class ResourceMonitorMixin:
                 f"{stream.config.name}: FFmpeg dùng {sample.private_bytes // MIB} MB RAM liên tục; "
                 "đang controlled restart riêng luồng này.",
                 level="ERROR",
+                stream=stream,
             )
             await self._terminate_process(process)
 
@@ -135,7 +136,7 @@ class ResourceMonitorMixin:
             active_logs = [
                 Path(stream.log_file)
                 for stream in self.streams.values()
-                if stream.log_file and stream.status in {"Live", "Stopping"}
+                if stream.log_file and (stream.live_log is not None or stream.status in {"Live", "Stopping"})
             ]
             result = await asyncio.to_thread(maintain_storage, self.data_root, active_logs)
             self.last_storage_maintenance = now

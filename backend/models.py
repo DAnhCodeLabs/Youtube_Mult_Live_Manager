@@ -198,7 +198,15 @@ class RuntimeStream:
     retry_at: datetime | None = None
     retry_at_monotonic: float | None = None
     stop_requested: bool = False
+    # One log file per session (`live_log.py`): its path, open writer and lines waiting for it to exist.
     log_file: str | None = None
+    live_log: Any = None
+    live_log_problem: str = ""
+    early_log: list[str] = field(default_factory=list)
+    log_resumed: bool = False
+    stats_at: float | None = None
+    stats_media_us: int = 0
+    stats_speeds: tuple[float, float] | None = None
     log_task: Any = None
     watch_task: Any = None
     # Health state chỉ tồn tại trong phiên app, tuyệt đối không biến thao tác Lưu cấu hình thành tự
@@ -221,6 +229,7 @@ class RuntimeStream:
     ingest_connect_failures: int = 0
     retry_count: int = 0
     retry_streak: int = 0
+    session_retries: int = 0  # for reports: unlike retry_count, a manual stop does not clear it
     # Một session_id duy nhất từ lúc người dùng bấm Chạy đến khi dừng/kết thúc; retry và engine
     # recovery đều giữ nguyên định danh.
     session_id: str = ""
@@ -305,6 +314,7 @@ class RuntimeStream:
     transition_started_monotonic: float | None = None
     attempt_transition: str = ""
     playlist_gap_seconds: float = 0.0
+    hand_overs: int = 0
     # Speed protection (runtime only).
     attempt_media_origin_at: float | None = None
     attempt_media_origin_us: int = 0
@@ -330,6 +340,11 @@ class RuntimeStream:
     def on_air_us(self) -> int:
         """Media sent, plus (timed lives) the time a slow connection stayed on air without sending it."""
         return self.session_media_sent_us + self.slow_airtime_us + self.counted_lag_us()
+
+    def downtime_ms(self, now: float) -> int:
+        """Time off air in this session, including an interruption that is still going on."""
+        current = 0.0 if self.outage_started_monotonic is None else max(0.0, now - self.outage_started_monotonic)
+        return self.total_recovery_downtime_ms + round(current * 1_000)
 
     def record_pace(self, now: float) -> None:
         self.pace.append((now, self.session_media_sent_us))

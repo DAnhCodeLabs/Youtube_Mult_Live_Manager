@@ -3,12 +3,10 @@ from __future__ import annotations
 
 import asyncio
 import time
-from pathlib import Path
 from typing import Any
 
 from .engine_settings import WARN_RATIO, session_kbps
 from .models import RuntimeStream
-from .resource_guard import RotatingBinaryLog, StoragePressureError
 from .stream_errors import PACING_LOG_PATTERN
 
 
@@ -84,6 +82,7 @@ class FfmpegMonitorMixin:
             "đã khai báo cho máy; live có thể bị giật hoặc buffer.",
             level="WARN",
             category="operations",
+            stream=stream,
         )
 
     async def _record_pacing(self, stream: RuntimeStream, lag_seconds: float) -> None:
@@ -110,13 +109,14 @@ class FfmpegMonitorMixin:
             return
         average = stream.pacing_lag_total_seconds / stream.pacing_events
         level = "WARN" if stream.pacing_max_lag_seconds >= 5.0 else "INFO"
-        # Raw log vẫn giữ trong file FFmpeg; nhật ký vận hành chỉ nhận summary.
+        # One line a minute at most, with every figure of the lines it replaces (several a second when slow).
         await self._log(
-            f"{stream.config.name}: pacing {stream.pacing_events} lần — trung bình {average:.2f}s, "
-            f"cao nhất {stream.pacing_max_lag_seconds:.2f}s, vượt 3s: {stream.pacing_lag_ge3}, "
-            f"vượt 5s: {stream.pacing_lag_ge5}.",
+            f"{stream.config.name}: khựng (pacing) {stream.pacing_events} lần trong {max(1, round(elapsed))} giây qua — "
+            f"trung bình {average:.2f}s, cao nhất {stream.pacing_max_lag_seconds:.2f}s"
+            + (f", {stream.pacing_lag_ge3} lần từ 3s" if stream.pacing_lag_ge3 else "") + ".",
             level=level,
             category="technical",
+            stream=stream,
         )
         stream.pacing_window_started_at = time.monotonic()
         stream.pacing_events = 0
@@ -125,40 +125,24 @@ class FfmpegMonitorMixin:
         stream.pacing_lag_ge3 = 0
         stream.pacing_lag_ge5 = 0
 
-    async def _consume_logs(self, stream: RuntimeStream, process: asyncio.subprocess.Process, path: Path) -> None:
+    async def _consume_logs(self, stream: RuntimeStream, process: asyncio.subprocess.Process) -> None:
         if process.stderr is None:
             return
-        handle: RotatingBinaryLog | None = None
-        try:
-            handle = RotatingBinaryLog(path)
-        except OSError as exc:
-            # Không để lỗi log sau spawn làm pipe stderr đầy và treo livestream.
-            await self._log(f"{stream.config.name}: mất khả năng ghi log FFmpeg: {exc}", level="ERROR")
         try:
             while line := await process.stderr.readline():
                 text = line.decode("utf-8", errors="replace").rstrip()
                 if text:
                     safe_text = text.replace(stream.config.stream_key, "***")
-                    # Redact trước cả file và event; dữ liệu bí mật không còn đi qua bất kỳ log sink
-                    # nào.
-                    if handle:
-                        try:
-                            handle.write((safe_text + "\n").encode("utf-8", errors="replace"))
-                        except (OSError, StoragePressureError) as exc:
-                            handle.close()
-                            handle = None
-                            await self._log(f"{stream.config.name}: {exc}", level="WARN")
                     stream.stderr_tail.append(safe_text)
                     del stream.stderr_tail[:-40]
                     pacing_match = PACING_LOG_PATTERN.search(safe_text)
                     if pacing_match:
                         await self._record_pacing(stream, float(pacing_match.group(3)))
                     else:
+                        self._live_line(stream, "FFMPEG", safe_text)
                         await self._log(f"{stream.config.name}: {safe_text}", category="technical")
         finally:
             await self._flush_pacing_summary(stream, force=True)
-            if handle:
-                handle.close()
 
     async def _consume_progress(self, stream: RuntimeStream, process: asyncio.subprocess.Process) -> None:
         if process.stdout is None:
@@ -213,6 +197,7 @@ class FfmpegMonitorMixin:
                     stream.attempt_base_media_us + output_us,
                 )
                 stream.record_pace(now_monotonic)
+                self._live_stats(stream, now_monotonic)
                 self._track_airtime(stream, process, output_us, now_monotonic)
                 if now_monotonic - getattr(self, "_progress_state_at", 0.0) >= PROGRESS_STATE_INTERVAL_SECONDS:
                     self._progress_state_at = now_monotonic
@@ -233,18 +218,20 @@ class FfmpegMonitorMixin:
                         if stream.slow_rate_samples >= MEDIA_RATE_WARN_SAMPLES and not stream.slow_rate_alerted:
                             stream.slow_rate_alerted = True
                             await self._log(
-                                f"{stream.config.name}: tốc độ media chỉ đạt {media_rate:.2f}x realtime; "
-                                "hệ thống vẫn giữ trần dừng. Hãy dùng nguồn video có bitrate phù hợp với upload ổn định của VPS.",
+                                f"{stream.config.name}: đang phát chậm, tốc độ {media_rate:.2f}x trong "
+                                f"{MEDIA_RATE_WINDOW_SECONDS * MEDIA_RATE_WARN_SAMPLES:.0f} giây qua.",
                                 level="WARN",
                                 category="operations",
+                                stream=stream,
                             )
                     else:
                         stream.slow_rate_samples = 0
                         if stream.slow_rate_alerted and media_rate >= MEDIA_RATE_RECOVER_THRESHOLD:
                             stream.slow_rate_alerted = False
                             await self._log(
-                                f"{stream.config.name}: tốc độ media đã phục hồi {media_rate:.2f}x realtime.",
+                                f"{stream.config.name}: tốc độ phát đã trở lại {media_rate:.2f}x.",
                                 category="operations",
+                                stream=stream,
                             )
                 if (
                     self.session_store
@@ -263,6 +250,7 @@ class FfmpegMonitorMixin:
                                 "livestream vẫn tiếp tục và hệ thống sẽ thử lại.",
                                 level="WARN",
                                 category="technical",
+                                stream=stream,
                             )
                     else:
                         stream.last_checkpoint_media_us = stream.session_media_sent_us
@@ -271,6 +259,7 @@ class FfmpegMonitorMixin:
                             await self._log(
                                 f"{stream.config.name}: media checkpoint đã ghi trở lại bình thường.",
                                 category="technical",
+                                stream=stream,
                             )
 
     async def _watch_health(self, stream: RuntimeStream, process: asyncio.subprocess.Process) -> None:
@@ -281,6 +270,9 @@ class FfmpegMonitorMixin:
                 # Nothing reports progress while the connection hangs; the shown speed must still fall.
                 self._progress_state_at = now
                 await self._emit_state()
+            # Without this a single stall was only reported when the video ended, minutes too late.
+            await self._flush_pacing_summary(stream)
+            self._live_stats(stream, now)
             last_progress = stream.last_progress_at
             if last_progress is None or time.monotonic() - last_progress <= PROGRESS_STALL_SECONDS:
                 continue
@@ -290,6 +282,7 @@ class FfmpegMonitorMixin:
                 "watchdog khởi động lại kết nối.",
                 level="WARN",
                 category="technical",
+                stream=stream,
             )
             await self._terminate_process(process)
             return

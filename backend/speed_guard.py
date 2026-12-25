@@ -178,8 +178,9 @@ class SpeedGuardMixin:
             return "RAM máy đang thấp"
         return None
 
-    async def _speed_log(self, message: str, kind: str, *, level: str = "WARN") -> None:
-        await self._log(message, level=level, category="speed", kind=kind)
+    async def _speed_log(self, message: str, kind: str, *, level: str = "WARN",
+                         stream: RuntimeStream | None = None) -> None:
+        await self._log(message, level=level, category="speed", kind=kind, stream=stream)
 
     async def _evaluate_speed(self, cpu_percent: float | None, now: float) -> None:
         mode = self.settings.speed_guard if self.settings else "auto"
@@ -213,11 +214,14 @@ class SpeedGuardMixin:
                 "giúp được. Hãy giảm bitrate video hoặc số live chạy cùng lúc.", "uplink")
             for stream in slow:
                 stream.slow_alerted = True
+                self._live_line(stream, "WARN", f"Phát chậm {stream.lag_debt_seconds:.0f} giây cùng lúc với live khác ({uplink}).")
         elif self.uplink_alerted and not slow and all(stream.lag_debt_seconds <= RECOVERED_DEBT_SECONDS for stream in flowing):
             # Same hysteresis as a single live: the all-clear waits until every live has caught up,
             # so one quiet evaluation in the middle of a congested period cannot flap the alert.
             self.uplink_alerted = False
             for stream in self.streams.values():
+                if stream.slow_alerted:
+                    self._live_line(stream, "INFO", "Đã hết phát chậm và bắt kịp thời gian thực.")
                 stream.slow_alerted = False  # covered by the single all-clear below, also between two videos
             await self._speed_log("Các live đã hết phát chậm và bắt kịp thời gian thực.", "uplink_ok",
                                   level="INFO")
@@ -231,16 +235,21 @@ class SpeedGuardMixin:
                     cause, action = f"máy đang quá tải ({machine})", "App không tự nối lại vì không giúp được; hãy giảm tải cho máy."
                 else:
                     cause = "kết nối riêng của live này tới YouTube"
-                    action = (f"App sẽ tự nối lại nếu không cải thiện trong {STUCK_WINDOW_SECONDS / 60:g} phút." if mode == "auto"
-                              else "Chế độ chỉ cảnh báo đang bật nên app không tự nối lại.")
+                    if mode != "auto":
+                        action = "Chế độ chỉ cảnh báo đang bật nên app không tự nối lại."
+                    elif self._reconnect_blocker(stream, now) in {"near-end", "near-cap", "paused", "budget"}:
+                        # Never promise a reconnect that the limits rule out.
+                        action = "App không tự nối lại lúc này (live sắp hết giờ hoặc đã nối lại nhiều lần); live vẫn tiếp tục."
+                    else:
+                        action = f"App sẽ tự nối lại nếu không cải thiện trong {STUCK_WINDOW_SECONDS / 60:g} phút."
                 await self._speed_log(
                     f"{stream.config.name}: phát chậm ({rate}chậm {stream.lag_debt_seconds:.0f} giây so với thời gian thực). "
-                    f"Nguyên nhân: {cause}. {action}", "slow")
+                    f"Có thể do {cause}. {action}", "slow", stream=stream)
             elif stream.slow_alerted and stream not in slow and stream.lag_debt_seconds <= RECOVERED_DEBT_SECONDS:
                 stream.slow_alerted = False
                 if not uplink and not self.uplink_alerted:
                     await self._speed_log(f"{stream.config.name}: tốc độ phát đã ổn định, đã bắt kịp thời gian thực.",
-                                          "slow_recovered", level="INFO")
+                                          "slow_recovered", level="INFO", stream=stream)
 
         if mode != "auto" or uplink or machine:
             return
@@ -254,7 +263,7 @@ class SpeedGuardMixin:
                 await self._speed_log(
                     f"{stream.config.name}: đã tự nối lại {RECONNECT_BUDGET_PER_HOUR} lần trong 1 giờ mà vẫn phát chậm; "
                     "tạm ngừng tự xử lý 60 phút, live vẫn tiếp tục. Hãy kiểm tra đường truyền tới YouTube.",
-                    "slow_exhausted", level="ERROR")
+                    "slow_exhausted", level="ERROR", stream=stream)
             elif blocker is None:
                 candidates.append(stream)
         if not candidates or now - self.last_slow_reconnect_at < HOST_RECONNECT_SPACING_SECONDS:
@@ -276,5 +285,5 @@ class SpeedGuardMixin:
         await self._speed_log(
             f"{stream.config.name}: tự nối lại vì phát chậm kéo dài (chậm {stream.lag_debt_seconds:.0f} giây, không "
             f"cải thiện trong {STUCK_WINDOW_SECONDS / 60:.0f} phút); phát tiếp đúng phần còn thiếu.{backup_text}",
-            "slow_reconnect")
+            "slow_reconnect", stream=stream)
         await self._terminate_process(process)

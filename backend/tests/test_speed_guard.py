@@ -22,6 +22,7 @@ class Host(SpeedGuardMixin):
         self.resource_alerts: set[str] = set()
         self.closing = False
         self.logs: list[dict] = []
+        self.live_lines: list[tuple[str, str, str]] = []
         self.terminated: list[RuntimeStream] = []
         self.kbps = 0
         self.last_slow_reconnect_at = 0.0
@@ -30,8 +31,12 @@ class Host(SpeedGuardMixin):
     def upload_kbps(self, *, exclude=None) -> int:
         return self.kbps
 
-    async def _log(self, message: str, *, level: str = "INFO", category: str = "operations", kind: str = "") -> None:
+    async def _log(self, message: str, *, level: str = "INFO", category: str = "operations", kind: str = "",
+                   stream=None) -> None:
         self.logs.append({"message": message, "level": level, "category": category, "kind": kind})
+
+    def _live_line(self, stream, level: str, message: str) -> None:
+        self.live_lines.append((stream.config.name, level, message))
 
     async def _terminate_process(self, process) -> None:
         stream = next(item for item in self.streams.values() if item.process is process)

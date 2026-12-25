@@ -537,7 +537,7 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         runtime.process = process
         runtime.progress_task = asyncio.create_task(self.manager._consume_progress(runtime, process))
         runtime.log_task = asyncio.create_task(
-            self.manager._consume_logs(runtime, process, Path(self.temporary.name) / "early-end.log")
+            self.manager._consume_logs(runtime, process)
         )
         await self.manager._watch_process(runtime, process)
         self.assertTrue(runtime.attempt_progress_ended)
@@ -657,10 +657,11 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
             stderr=asyncio.subprocess.PIPE,
             creationflags=flags,
         )
-        path = Path(self.temporary.name) / "redacted.log"
-        await self.manager._consume_logs(runtime, process, path)
+        self.manager._open_live_log(runtime)
+        await self.manager._consume_logs(runtime, process)
         await process.wait()
-        content = path.read_text(encoding="utf-8")
+        content = Path(runtime.log_file).read_text(encoding="utf-8")
+        self.manager._close_live_log(runtime)
         self.assertNotIn("secret-key", content)
         self.assertIn("***", content)
 

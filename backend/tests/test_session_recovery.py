@@ -127,6 +127,22 @@ class SessionRecoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(runtime.hard_end_at, planned_end + timedelta(seconds=1800))  # recovery budget
             self.assertIsNone(runtime.planned_end_monotonic)
 
+    async def test_time_the_engine_was_off_counts_as_interruption(self) -> None:
+        # A ten-minute power loss used to be reported as the two seconds the reconnect took.
+        uid = "power-loss"
+        self.save_config(uid, run247=True)
+        now = datetime.now()
+        base = {"desired": "running", "sessionStartedAt": (now - timedelta(hours=1)).isoformat()}
+        for updated, expected in ((now - timedelta(minutes=10), 600), ("damaged", None)):
+            text = updated if isinstance(updated, str) else updated.isoformat()
+            self.session_store.save({uid: {**base, "updatedAt": text}})
+            manager = await self.make_manager()
+            with patch.object(manager, "_launch", new=AsyncMock()):
+                await manager.initialize()
+            off = manager.streams[1].downtime_ms(time.monotonic()) / 1_000
+            self.assertAlmostEqual(off, expected or 0, delta=2)
+            await manager.close(preserve_sessions=True)
+
     async def test_slow_airtime_survives_a_restart(self) -> None:
         uid = "slow-live"
         self.save_config(uid, duration="01:00:00.000")

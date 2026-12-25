@@ -5,6 +5,7 @@ import asyncio
 import time
 import uuid
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from . import playlist
 from .models import RuntimeStream, duration_seconds
@@ -46,6 +47,7 @@ class SessionRecoveryMixin:
             # Telemetry phục hồi cùng desired state; không chứa URL, video hay khóa luồng.
             "sessionStartedAt": stream.session_started_at.isoformat() if stream.session_started_at else None,
             "sessionAttempts": stream.session_attempts,
+            "logFile": Path(stream.log_file).name if stream.log_file else None,
             "retryCount": stream.retry_count,
             "totalDowntimeMs": stream.total_recovery_downtime_ms,
             "lastErrorClass": stream.last_error_class or None,
@@ -133,10 +135,16 @@ class SessionRecoveryMixin:
                 stream.session_media_sent_us = max(0, int(intent.get("mediaSentUs") or 0))
                 stream.session_attempts = max(0, int(intent.get("sessionAttempts") or 0))
                 stream.retry_count = max(0, int(intent.get("retryCount") or 0))
+                stream.session_retries = stream.retry_count
                 stream.total_recovery_downtime_ms = max(0, int(intent.get("totalDowntimeMs") or 0))
             except (TypeError, ValueError):
                 self._clear_intent(stream)
                 continue
+            self._restore_live_log(stream, intent.get("logFile"))
+            try:
+                stream.requested_start_at = datetime.fromisoformat(intent["requestedStartAt"]) if intent.get("requestedStartAt") else None
+            except (TypeError, ValueError):
+                stream.requested_start_at = None
             surplus = intent.get("replaySurplusUs")
             stream.replay_surplus_us = surplus if type(surplus) is int else 0
             slow_airtime = intent.get("slowAirtimeUs")
@@ -152,6 +160,12 @@ class SessionRecoveryMixin:
                 )
             except (TypeError, ValueError):
                 stream.outage_started_at = None
+            if stream.outage_started_at is None and intent.get("desired") == "running" and intent.get("sessionStartedAt"):
+                # Off air since the last checkpoint (every ~2 s of media), not since the engine came back.
+                try:
+                    stream.outage_started_at = datetime.fromisoformat(str(intent["updatedAt"]))
+                except (KeyError, TypeError, ValueError):
+                    pass
             try:
                 stream.session_started_at = (
                     datetime.fromisoformat(str(intent["sessionStartedAt"]))
@@ -192,6 +206,11 @@ class SessionRecoveryMixin:
                     self._persist_intent(stream, "failed", planned_end=stream.planned_end_at)
                 else:
                     self._clear_intent(stream)
+                # It ended while the engine was off: without this the operator would never be told.
+                stream.log_resumed = True
+                reason = "Đã quá thời hạn phục hồi trong lúc engine không chạy; live không được phát tiếp."
+                await self._log(f"{stream.config.name}: {reason}", level="ERROR", category="lifecycle", stream=stream)
+                await self._lifecycle(stream, "failed" if stream.config.once else "completed_degraded", reason=reason)
                 continue
             if intent.get("desired") == "armed" and target and target > now:
                 stream.status = "Waiting"
@@ -222,6 +241,7 @@ class SessionRecoveryMixin:
     async def _recover_stream(self, stream: RuntimeStream) -> None:
         try:
             stream.recovering = True
+            stream.log_resumed = True
             stream.session_had_recovery = True
             stream.last_error_class = "ENGINE_RESTART"
             if stream.outage_started_at is not None:
@@ -234,10 +254,11 @@ class SessionRecoveryMixin:
                 f"{stream.config.name}: đang tự khôi phục phiên live sau khi engine khởi động lại.",
                 level="WARN",
                 category="lifecycle",
+                stream=stream,
             )
             await self._launch(stream)
         except BusinessError as exc:
-            await self._log(f"{stream.config.name}: khôi phục thất bại: {exc}", level="ERROR", category="lifecycle")
+            await self._log(f"{stream.config.name}: khôi phục thất bại: {exc}", level="ERROR", category="lifecycle", stream=stream)
         except Exception as exc:
             # Right after a reboot anything can be briefly unavailable; the live must not be forgotten.
             if stream.process is None and not self.closing:

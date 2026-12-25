@@ -5,6 +5,7 @@ import time
 import uuid
 from datetime import datetime
 
+from .live_log import RESULTS
 from .models import RuntimeStream
 from .stream_errors import RTMP_SECRET_PATTERN
 
@@ -55,11 +56,6 @@ class StreamEventsMixin:
             else None
         )
         requested_ms = stream.requested_media_us // 1_000 if stream.requested_media_us is not None else None
-        wall_deviation_ms = (
-            round((datetime.now() - stream.planned_end_at).total_seconds() * 1_000)
-            if stream.planned_end_at is not None
-            else None
-        )
         # Một record tổng kết có đủ media, wall clock, retry, downtime và pacing để audit tự động.
         await self.emit(
             "session_summary",
@@ -80,10 +76,10 @@ class StreamEventsMixin:
                 "mediaSentMs": stream.session_media_sent_us // 1_000,
                 "slowAirtimeMs": stream.slow_airtime_us // 1_000,
                 "wallElapsedMs": wall_elapsed_ms,
-                "wallDeviationMs": wall_deviation_ms,
+                "wallDeviationMs": self._wall_deviation_ms(stream, wall_elapsed_ms) if outcome.startswith("completed") else None,
                 "attempts": stream.session_attempts,
-                "retryCount": stream.retry_count,
-                "totalDowntimeMs": stream.total_recovery_downtime_ms,
+                "retryCount": stream.session_retries,
+                "totalDowntimeMs": stream.downtime_ms(time.monotonic()),
                 "lastErrorClass": stream.last_error_class or None,
                 "lastExitCode": stream.last_exit_code,
                 "hardCapUsed": stream.deadline_reached,
@@ -93,6 +89,12 @@ class StreamEventsMixin:
                 "pacingLagGe5": stream.session_pacing_lag_ge5,
             },
         )
+
+    @staticmethod
+    def _wall_deviation_ms(stream: RuntimeStream, wall_elapsed_ms: int | None) -> int | None:
+        if wall_elapsed_ms is None or stream.requested_media_us is None:
+            return None
+        return wall_elapsed_ms - stream.requested_media_us // 1_000
 
     async def _emit_state(self) -> None:
         await self.emit("state", {"streams": self.snapshot()})
@@ -109,11 +111,8 @@ class StreamEventsMixin:
             if stream.session_started_monotonic is not None
             else None
         )
-        wall_deviation_ms = (
-            round((datetime.now() - stream.planned_end_at).total_seconds() * 1_000)
-            if stream.planned_end_at is not None
-            else None
-        )
+        # Against the requested length, and only once the live has ended: before that it is no deviation.
+        ended = event_type in {"completed", "completed_degraded"}
         await self.emit(
             "lifecycle",
             {
@@ -132,7 +131,7 @@ class StreamEventsMixin:
                 "sourceDurationMs": stream.once_source.duration_us // 1_000 if stream.once_source else None,
                 "sourcePositionMs": stream.once_source.position_us(stream.source_cursor_frame) // 1_000 if stream.once_source else None,
                 "requestedStartAt": stream.requested_start_at.isoformat() if stream.requested_start_at else None,
-                "retryCount": stream.retry_count,
+                "retryCount": stream.session_retries if event_type == "stopped" else stream.retry_count,
                 "retryAt": stream.retry_at.isoformat(timespec="milliseconds") if stream.retry_at else None,
                 "reason": safe_reason,
                 "attempts": stream.session_attempts,
@@ -142,14 +141,24 @@ class StreamEventsMixin:
                 "mediaSentMs": stream.on_air_us() // 1_000,
                 "mediaTargetMs": stream.session_target_media_us // 1_000 if stream.session_target_media_us is not None else None,
                 "wallElapsedMs": wall_elapsed_ms,
-                "wallDeviationMs": wall_deviation_ms,
+                "wallDeviationMs": self._wall_deviation_ms(stream, wall_elapsed_ms) if ended else None,
                 "pacingMaxLagMs": round(stream.session_pacing_max_lag_seconds * 1_000),
                 "pacingEvents": stream.session_pacing_events,
             },
         )
 
+        if event_type in RESULTS:
+            self._finish_live_log(stream, event_type, safe_reason)
+
     # Metadata tương thích ngược trên cùng event "log"; consumer cũ vẫn đọc được hai field ban đầu.
-    async def _log(self, message: str, *, level: str = "INFO", category: str = "operations", kind: str = "") -> None:
+    async def _log(self, message: str, *, level: str = "INFO", category: str = "operations", kind: str = "",
+                   stream: RuntimeStream | None = None) -> None:
+        """Tell the operator; with `stream`, also write the line to that live's own file."""
+        if stream is not None:
+            self._live_line(stream, level, message)
+            if stream.live_log_problem:
+                problem, stream.live_log_problem = stream.live_log_problem, ""
+                await self._log(f"{stream.config.name}: chưa ghi được nhật ký riêng của live: {problem}", level="WARN")
         payload = {
             "timestamp": datetime.now().strftime("%H:%M:%S"),
             "level": level,
