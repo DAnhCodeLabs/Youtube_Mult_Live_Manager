@@ -25,6 +25,9 @@ runtime-state.json.bak
 .runtime-state.json.*.tmp
 drive-jobs.json
 drive-jobs.json.bak
+batch-draft.json
+batch-draft.json.bak
+.batch-draft.json.*.tmp
 .drive-jobs.json.*.tmp
 
 .runtime/

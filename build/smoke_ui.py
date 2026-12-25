@@ -111,7 +111,7 @@ def main() -> None:
             if app.returncode or not result.is_file():
                 raise RuntimeError(f"Qt smoke failed exit={app.returncode}: {stderr.decode(errors='replace')[-1200:]}")
             report = json.loads(result.read_text(encoding="utf-8"))
-            if not report.get("ok") or report.get("pages") != 4 or report.get("focusRequests", 0) < 1:
+            if not report.get("ok") or report.get("pages") != 5 or report.get("focusRequests", 0) < 1:
                 raise RuntimeError(f"Qt smoke assertions failed: {report}")
             if stderr.strip():
                 raise RuntimeError(f"Unexpected Qt stderr: {stderr.decode(errors='replace')[-1200:]}")
@@ -145,7 +145,7 @@ def main() -> None:
             if client.request("list")["streams"][0]["status"] != "Stopped":
                 raise RuntimeError("Native single-pass schedule Stop failed")
             client.request("delete", {"id": stream_id})
-            print(f"QT_{'BAT_LAUNCHER' if args.launcher else 'NATIVE'}_SMOKE_GREEN: visible window, authentication, 4 pages, single instance, UI-close independence, single-pass inspection/save/schedule/stop, playlist form/editor (Drive link paste) and network settings"
+            print(f"QT_{'BAT_LAUNCHER' if args.launcher else 'NATIVE'}_SMOKE_GREEN: visible window, authentication, 5 pages, batch table, single instance, UI-close independence, single-pass inspection/save/schedule/stop, playlist form/editor (Drive link paste) and network settings"
                   + (", cold engine start without console" if not package else ""))
         finally:
             # A source engine deliberately outlives the UI process. Shut down

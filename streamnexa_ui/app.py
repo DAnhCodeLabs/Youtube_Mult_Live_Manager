@@ -14,6 +14,7 @@ from PySide2.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxL
                                QMainWindow, QPushButton, QShortcut, QSizePolicy, QStackedWidget,
                                QVBoxLayout, QWidget)
 
+from .batch import BatchPage
 from .bridge import EngineBridge
 from .contract import paginate
 from .dialogs import NetworkSettingsDialog, PlaylistDialog, StreamDialog
@@ -51,7 +52,9 @@ TELEGRAM_POLL_SECONDS = 120
 PAGES = (("Livestream", "Lịch phát, trạng thái và điều khiển trên một màn hình", "live"),
          ("Kho video", "Video trên máy và tải từ Google Drive", "video"),
          ("Nhật ký", "Sự kiện vận hành; khóa luồng luôn được che", "list"),
-         ("Telegram", "Cảnh báo vận hành qua bot Telegram do engine gửi", "send"))
+         ("Telegram", "Cảnh báo vận hành qua bot Telegram do engine gửi", "send"),
+         ("Lên lịch hàng loạt", "Mỗi dòng là một live; tự kiểm tra và tự lưu nháp", "grid"))
+NAV_ORDER = (0, 4, 1, 2, 3)
 
 
 def format_bytes(value: int | float) -> str:
@@ -163,7 +166,7 @@ class MainWindow(QMainWindow):
         self.error_banner.hide()
         body.addWidget(self.error_banner)
         self.pages = QStackedWidget()
-        for page, actions in (self._dashboard(), self._videos(), self._logs(), self._telegram()):
+        for page, actions in (self._dashboard(), self._videos(), self._logs(), self._telegram(), self._batch()):
             self.pages.addWidget(page)
             self.header_actions.addWidget(actions)
         body.addWidget(self.pages, 1)
@@ -216,7 +219,8 @@ class MainWindow(QMainWindow):
                 self.nav_badge.setAttribute(Qt.WA_TransparentForMouseEvents)
                 row.addWidget(self.nav_badge)
             self.nav_buttons.append(item)
-            nav.addWidget(item)
+        for index in NAV_ORDER:
+            nav.addWidget(self.nav_buttons[index])
         self.nav_buttons[0].setChecked(True)
         self.nav_badge.setProperty("active", "true")
         nav.addStretch(1)
@@ -636,10 +640,16 @@ class MainWindow(QMainWindow):
             item.setChecked(index == number)
         self.nav_badge.setProperty("active", "true" if number == 0 else "false")
         restyle(self.nav_badge)
+        if number == 4:
+            self.batch.table.setFocus()
         if self.online and number == 1:
             self.refresh_videos()
         elif self.online and number == 3:
             self.refresh_telegram()
+
+    def _batch(self) -> tuple[QWidget, QWidget]:
+        self.batch = BatchPage(self)
+        return self.batch, self._actions(self.batch.check_button, self.batch.schedule_button)
 
     def machine_lives(self) -> list[dict]:
         """What the machine window shows and logs about running lives: names and speeds only."""
@@ -698,6 +708,7 @@ class MainWindow(QMainWindow):
             self.connection.setText("<span style='color:#34C38F'>●</span>&nbsp; Engine đã kết nối")
             self.error_banner.hide()
             self.refresh_all()
+            self.batch.ready()
             if any(isinstance(dialog, PlaylistDialog) for dialog in self.dialogs):
                 # After a reconnect the editor learns which downloads the engine still has.
                 self.request("drive-fetch-list", {}, success=lambda result: [
@@ -709,6 +720,8 @@ class MainWindow(QMainWindow):
         elif event == "drive-job-state":
             self.revisions[event] += 1
             self.set_jobs(payload)
+        elif event == "batch-state":
+            self.batch.apply_state(payload)
         elif event == "drive-fetch-state":
             for dialog in list(self.dialogs):
                 if isinstance(dialog, PlaylistDialog):
@@ -723,6 +736,7 @@ class MainWindow(QMainWindow):
             self.online = False
             self.connection.setText("<span style='color:#F5C26B'>●</span>&nbsp; Mất kết nối engine")
             self.show_error(payload.get("message") or "Đang kết nối lại với Engine…")
+            self.batch.offline()
         elif event == "log":
             self.append_log(payload)
         elif event == "download-complete":
@@ -1440,6 +1454,7 @@ class MainWindow(QMainWindow):
             self.render_streams()
 
     def closeEvent(self, event) -> None:
+        self.batch.shutdown()  # sends the last edit while requests are still accepted
         self.closing = True
         self.tick.stop()
         self.log_tick.stop()

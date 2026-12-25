@@ -51,6 +51,7 @@ ENGINE_CAPABILITIES = (
     "playlist-v1",
     "speed-guard-v1",
     "drive-playlist-v1",
+    "batch-schedule-v1",
 )
 TELEGRAM_QUEUE_LIMIT = 512
 TELEGRAM_MIN_SEND_INTERVAL_SECONDS = 1.05

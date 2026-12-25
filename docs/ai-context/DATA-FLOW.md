@@ -25,6 +25,7 @@ Canonical router: `backend/engine.py:StreamingEngine.execute`. Qt exposes the sa
 |---|---|---|
 | Streams | `list`, `add`, `update`, `delete`, `start`, `stop` | `StreamManager`; projected `StreamView`/state |
 | Video library | `list-videos`, `delete-video`, `inspect-video` | managed/configured video projection, safe deletion; actual single-pass metadata/preflight preview |
+| Batch table | `batch-load`, `batch-save`, `batch-schedule` | `BatchScheduler`: sealed draft, row verdicts, background scheduling; keys are never returned |
 | Drive jobs | `list-drive-jobs`, `queue-drive-stream`, `cancel-drive-job`, `dismiss-drive-job` | durable queue + downloader; finalization adds/updates stream config |
 | Playlist Drive fetch | `drive-fetch-add` (≤200 links), `drive-fetch-cancel`, `drive-fetch-list` | `DriveFetchQueue` (in memory): link check, parallel download, early + full media check; ready items carry the local path the playlist stores |
 | Settings | `get-settings`, `update-settings` | `EngineSettingsStore` (`engine-settings.json`): declared upload capacity used for bandwidth warnings |
@@ -141,6 +142,18 @@ The playlist editor takes Google Drive links pasted (or typed, then Enter/“T�
 
 Send buffer (always): `-send_buffer_size` holds 0.2 s of the video (at least 64 KB, `send_buffer_bytes`), because Server 2012 R2 kept each connection at 18-19 Mbps by itself. FFmpeg passes this option through RTMPS; it ignores `-tcp_nodelay` there. Layer 1 (always): `-readrate_catchup 1.10` lets FFmpeg repay real-time debt after short stalls (bounded so a recovering link is not flooded). Layer 2: every 10 s the engine computes each Live attempt's lag debt = wall time since first accepted media − media sent, keeps 4 minutes of history and projects `speed`, `lagMs`, `slow`. Layer 3 (after 90 s warm-up, confirmed on two consecutive evaluations): ≥2 lives and ≥60% of them slow, or the upload estimate above the declared `uploadMbps`, is a shared slowdown (one `uplink` alert that names uplink, CPU and per-connection limits as possible causes, one `uplink_ok`, never a reconnect; a live that joins later gets no alert of its own); CPU ≥ 90% or a RAM alert is a machine problem (alert only); otherwise the connection is isolated. Layer 4 (`speedGuard` auto; `warn` alerts only; `off` silent): an isolated live with debt ≥ 30 s that never fell from its peak over 2 minutes is reconnected (for a single pass the rest is still played in full; for a timed live the debt counts as airtime, see below) through the transition path (same video/position, no retry count, no failure alerts); at most one live per machine per minute, 10-minute cooldown, 3 per hour, never with < 3 minutes of content left or < 2 minutes to the hard cap; the third reconnect within 30 minutes moves to the backup ingest when enabled; exceeding the budget pauses the guard for that live for 60 minutes with an ERROR. Airtime of timed lives: `attempt_lag_us` (from 2 s up) counts as time on air; the lag left when an attempt ends is added to `slow_airtime_us` (persisted as `slowAirtimeUs`), and `_track_airtime` stops FFmpeg about 2 s before media + airtime reach the entered duration. State and lifecycle `mediaSentMs` include it; the session summary keeps real media and `slowAirtimeMs` apart. Speed logs use category `speed` with a `kind` (`slow`, `slow_reconnect`, `slow_recovered`, `uplink`, `uplink_ok`, `slow_exhausted`) that selects a dedicated Telegram template. Capabilities `playlist-v1` and `speed-guard-v1` are required by the Qt client.
 
+## Batch scheduling flow (1.8.0)
+
+`batch-save` replaces the draft (`batch-draft.json`, at most 100 rows and 2000 videos; keys sealed like in `streams.json`). A blank key keeps the stored one, `keyFrom` copies another row's, `keyCleared` removes it. After each save the engine judges every row in the background and emits `batch-state` (coalesced in the Qt mailbox): `ok`, `warn`, `error`, `busy` (downloading) or `todo`, plus the busiest moment (source bitrate x 1.37, the network use measured on the VPS). Verdicts carry the table's `revision`; the desktop ignores verdicts about an older table. Checking creates nothing.
+
+`batch-schedule` is an explicit Start command: it answers at once and works through the rows by start time, checking again right before each one, then `add` and, for rows with a time, `start`. A row leaves the draft only after its live is stored and armed; a configuration whose arming fails is deleted again. The row id is the configuration id, so a repeat, a crash or a late autosave cannot create a live twice; rows found armed (or saved, when they have no time) are dropped from the draft at load. Rows without a time are only saved. The draft cannot be changed meanwhile (`BATCH_BUSY`).
+
+Google Drive links in a row are fetched by `DriveFetchQueue` and replaced by the local file in the draft; downloads resume from the draft after an engine restart. Library deletion refuses videos the draft uses.
+
+One key, one live: `StreamManager.start` (`STREAM_KEY_IN_USE`) and the row check refuse a live whose time overlaps an active live, or an earlier row, with the same key.
+
+The table (`streamnexa_ui/batch.py`) never scrolls: rows that do not fit are on the next page. Keys leave the desktop's memory once the engine confirms them and never reach the clipboard.
+
 ## Machine window (1.8.0)
 
 The UI process measures the machine every 2 s on its own thread and writes one line to `logs/thong-so-may_YYYYMMDD.log` every 10 s while FFmpeg runs, else every 60 s (newest 14 files kept; the engine's storage maintenance does not touch them). It exists only while the UI is open; the engine neither needs nor feeds it. Live names, speed and lag come from the UI's last `state`; keys, links and FFmpeg command lines are never read. An unreadable figure shows "?" and hides nothing else. Failures never reach the lives.
@@ -159,6 +172,7 @@ All paths below are relative to the active data root.
 
 | Artifact | Writer/reader | Content/sensitivity | Durability |
 |---|---|---|---|
+| `batch-draft.json` | batch scheduler | Rows not scheduled yet; keys sealed with machine-scope DPAPI |
 | `streams.json` | config store | Stream config; keys sealed with machine-scope DPAPI (`StreamKeyProtected`), legacy plaintext migrated on load in primary and `.bak`; **sensitive**; protected DACL on primary/`.bak` | temp+fsync+replace; validated `.bak`; legacy schema accepted |
 | `runtime-state.json` | session store | desired state, session IDs, deadlines, media checkpoints; no stream key/process handles | atomic replace + `.bak` recovery |
 | `drive-jobs.json` | drive job store | queued job metadata and stream configuration with the key sealed (`streamKeyProtected`); **sensitive**, including `.bak` (protected DACL); UI projections blank the key | atomic replace + `.bak` recovery |

@@ -131,6 +131,34 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
         self.backup_ingest_server: str | None = None
         self.settings: EngineSettingsStore | None = None
 
+    @staticmethod
+    def live_window(stream: RuntimeStream) -> tuple[datetime, datetime | None] | None:
+        """When an active stream occupies its key: (start, end); end None = until stopped."""
+        if stream.status not in ACTIVE_STATUSES:
+            return None
+        start = stream.target_start or stream.session_started_at or datetime.now()
+        if stream.config.run247:
+            return start, None
+        end = stream.planned_end_at or (start + timedelta(microseconds=stream.requested_media_us) if stream.requested_media_us else None)
+        if end is not None and stream.status != "Waiting":
+            end = max(end, datetime.now() + timedelta(minutes=1))  # still making up for an interruption
+        return start, end
+
+    def key_windows(self) -> list[tuple[str, str, str, tuple[datetime, datetime | None] | None]]:
+        """(uid, name, key, window) of every active stream; the key stays inside the engine."""
+        return [(stream.config.uid, stream.config.name, stream.config.stream_key, window)
+                for stream in self.streams.values() if (window := self.live_window(stream))]
+
+    def _refuse_shared_key(self, stream: RuntimeStream, start: datetime) -> None:
+        """YouTube carries one live per key: a second publisher would cut the running one off."""
+        end = None if stream.config.run247 or not stream.requested_media_us else start + timedelta(microseconds=stream.requested_media_us)
+        for uid, name, key, (other_start, other_end) in self.key_windows():
+            if uid != stream.config.uid and key == stream.config.stream_key and (
+                    other_end is None or start < other_end) and (end is None or other_start < end):
+                until = f"đến {other_end:%H:%M %d/%m}" if other_end else "không giới hạn (24/7)"
+                raise BusinessError("STREAM_KEY_IN_USE", f"Khóa luồng này đang dùng cho live “{name}” {until}. "
+                                                         "Hãy đổi khóa hoặc dời giờ bắt đầu.")
+
     def protected_video_paths(self) -> list[str]:
         return [video for stream in self.streams.values() for video in stream.config.videos] + list(self.pending_video_paths)
 
@@ -295,6 +323,13 @@ class StreamManager(SessionRecoveryMixin, FfmpegMonitorMixin, ResourceMonitorMix
             except MediaProbeError as exc:
                 raise BusinessError(exc.code, str(exc)) from exc
         self._initialize_media_target(stream)
+        planned = datetime.now()
+        if stream.config.schedule and not ignore_schedule:
+            try:
+                planned = max(planned, parse_start_at(stream.config.start_at))
+            except ValueError:
+                pass  # reported by the validation below
+        self._refuse_shared_key(stream, planned)
 
         if stream.config.schedule and not ignore_schedule:
             try:

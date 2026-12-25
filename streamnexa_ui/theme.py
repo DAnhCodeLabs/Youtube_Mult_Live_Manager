@@ -107,7 +107,7 @@ QPushButton#choiceCard:checked {{ background: {ACCENT_SOFT}; border: 2px solid {
 QPushButton#choiceCard:disabled {{ background: {GROUND}; }}
 
 QLineEdit, QDateTimeEdit, QComboBox, QSpinBox {{ background: {SURFACE}; border: 1px solid {BORDER_STRONG};
-    border-radius: 8px; padding: 0 12px; min-height: 34px; max-height: 34px; selection-background-color: #C9DCFA; }}
+    border-radius: 8px; padding: 0 12px; min-height: 34px; max-height: 34px; selection-background-color: #C9DCFA; selection-color: {TEXT}; }}
 QLineEdit:focus, QDateTimeEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 2px solid {ACCENT}; padding: 0 11px; }}
 QLineEdit:disabled, QDateTimeEdit:disabled, QSpinBox:disabled, QComboBox:disabled {{ background: {GROUND}; color: #7C8A9C; }}
 QLineEdit#searchField {{ padding-left: 34px; }}
@@ -117,6 +117,8 @@ QCheckBox {{ spacing: 8px; font-weight: 600; }}
 
 QTableView {{ background: {SURFACE}; border: none; border-radius: 10px; gridline-color: transparent;
     selection-background-color: {ACCENT_SOFT}; selection-color: {TEXT}; outline: none; }}
+QLineEdit#sheetEditor, QComboBox#sheetEditor {{ border: 2px solid {ACCENT}; border-radius: 0; padding: 0 7px;
+    min-height: 0; max-height: 200px; font-size: 12px; }}
 QTableView#playlistTable {{ border: 1px solid {BORDER}; }}
 QPlainTextEdit#linkBox {{ background: {SURFACE}; border: 1px solid {BORDER_STRONG}; border-radius: 8px; padding: 3px 6px;
     selection-background-color: #C9DCFA; }}

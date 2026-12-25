@@ -96,11 +96,12 @@ class PlaylistAndSpeedLiveTests(unittest.IsolatedAsyncioTestCase):
     async def add(self, name: str, videos: list[Path], *, duration: str = "00:01:00", mode: str = "repeat_duration",
                   order: str = "sequential") -> int:
         paths = [str(video) for video in videos]
-        config = StreamConfig(name, paths[0], KEY, False, format_start_at(datetime.now()), duration,
+        key = f"{KEY}-{len(self.manager.streams)}"  # one YouTube key carries one live at a time
+        config = StreamConfig(name, paths[0], key, False, format_start_at(datetime.now()), duration,
                               mode == "repeat_forever", "Copy", "20M", playback_mode=mode,
                               playlist=paths if len(paths) > 1 else [], playlist_order=order)
         stream_id = (await self.manager.add(config))["id"]
-        self.labs[stream_id] = await RtmpLab(self.root, KEY, name=f"s{stream_id}").start()
+        self.labs[stream_id] = await RtmpLab(self.root, key, name=f"s{stream_id}").start()
         return stream_id
 
     async def wait_for(self, predicate, timeout: float, label: str) -> None:

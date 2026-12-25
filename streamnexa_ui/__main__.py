@@ -230,7 +230,32 @@ def main(argv: list[str] | None = None) -> int:
                         window.machine_button.click()
                         if not machine.isVisible():
                             raise RuntimeError("Machine window did not reopen")
-                        for number in range(4):
+                        # The batch table in the compiled image: typing, choices, engine checks and the draft.
+                        batch = window.batch
+                        if not batch.loaded:
+                            raise RuntimeError("Batch draft did not load")
+                        window.show_page(4)
+                        app.processEvents()
+                        batch.type_into(0, 1, "Synthetic batch")
+                        batch.type_into(0, 4, "Phát một lượt")
+                        batch.type_into(1, 1, "Second")
+                        batch.type_into(1, 6, "01/01/2099 20:00")
+                        if (batch.rows[0]["mode"] != "once" or batch.rows[1]["startAt"] != "01-01-2099 20:00:00"
+                                or batch.table.verticalScrollBar().maximum() or batch.table.horizontalScrollBar().maximum()):
+                            raise RuntimeError("Compiled batch table contract failed")
+                        batch.save()
+                        until = time.monotonic() + 8
+                        while not batch.entry(batch.rows[0]) and time.monotonic() < until:
+                            app.processEvents()
+                            time.sleep(0.02)
+                        if batch.entry(batch.rows[0]).get("level") != "todo" or batch.schedule_button.isEnabled():
+                            raise RuntimeError("Compiled batch check failed")
+                        if args.screenshot:
+                            window.grab().save(str(args.screenshot.with_name(args.screenshot.stem + "-batch.png")))
+                        batch.select([0, 1])
+                        batch.delete_rows()
+                        window.show_page(0)
+                        for number in range(5):
                             window.pages.setCurrentIndex(number)
                         window.pages.setCurrentIndex(0)
                     except Exception as exc:

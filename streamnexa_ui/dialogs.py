@@ -649,10 +649,16 @@ class PlaylistDialog(QDialog):
     "Xong" is enabled only when every row is a checked local file.
     """
     def __init__(self, parent: QWidget, items: list[str], order: str, info: dict[str, dict], library: Path | None,
-                 *, inspector: Callable | None = None, requester: Callable | None = None) -> None:
+                 *, inspector: Callable | None = None, requester: Callable | None = None, minimum: int = 2,
+                 fetches: dict[str, str] | None = None) -> None:
+        """`minimum=1` is the batch table's video window: one video is enough, links already in the row are
+        followed (`fetches`: link -> download id) and "Xong" need not wait, as the engine finishes the downloads."""
         super().__init__(parent)
+        self.minimum = minimum
+        self.inherited: set[str] = set()
+        heading = "Danh sách phát" if minimum > 1 else "Chọn video cho live"
         self.setObjectName("streamDialog")
-        self.setWindowTitle("Danh sách phát")
+        self.setWindowTitle(heading)
         self.setWindowModality(Qt.WindowModal)
         self.setFixedSize(940, 660)
         self.library = library
@@ -673,9 +679,11 @@ class PlaylistDialog(QDialog):
         head = QHBoxLayout()
         titles = QVBoxLayout()
         titles.setSpacing(4)
-        titles.addWidget(label("Danh sách phát", "pageTitle"))
+        titles.addWidget(label(heading, "pageTitle"))
         titles.addWidget(label("Các video phát nối nhau trên cùng một khóa luồng. Mỗi video được kiểm tra ngay khi thêm "
-                               "(H.264 hoặc H.265, âm thanh AAC, phát copy không mã hóa lại).", "muted", wrap=True))
+                               "(H.264 hoặc H.265, âm thanh AAC, phát copy không mã hóa lại)." if minimum > 1 else
+                               "Chọn file trên máy hoặc dán link Google Drive. Từ 2 video trở lên sẽ phát nối nhau. "
+                               "Có thể bấm Xong khi đang tải; app tải tiếp.", "muted", wrap=True))
         head.addLayout(titles, 1)
         close = button("×", self.reject, name="iconButton")
         close.setToolTip("Đóng")
@@ -785,10 +793,24 @@ class PlaylistDialog(QDialog):
         self.done_button = button("Xong", self.accept, "primary")
         footer.addWidget(self.done_button)
         outer.addLayout(footer)
+        fresh = []
         for item in items:
-            self.rows.append({"key": uuid.uuid4().hex, "kind": "local", "path": str(item)})
+            if minimum == 1 and str(item).lower().startswith(("http://", "https://")):
+                row = {"key": uuid.uuid4().hex, "kind": "drive", "url": str(item), "fetch_id": (fetches or {}).get(str(item), "")}
+                self.rows.append(row)
+                if row["fetch_id"]:
+                    self.inherited.add(row["fetch_id"])
+                else:
+                    fresh.append(row)
+            else:
+                self.rows.append({"key": uuid.uuid4().hex, "kind": "local", "path": str(item)})
         self.refresh()
         self.inspect_next()
+        if fresh:
+            self.send_fetch(fresh)
+        if self.inherited and self.requester:
+            self.requester("drive-fetch-list", {}, lambda result: self.apply_fetch_state((result or {}).get("items") or []),
+                           lambda _reason: None, f"drive-list:{id(self)}")
 
     # ------------------------------------------------------------ data
     def items(self) -> list[str]:
@@ -797,6 +819,8 @@ class PlaylistDialog(QDialog):
     def row_path(self, row: dict) -> str:
         if row["kind"] == "local":
             return row["path"]
+        if self.minimum == 1 and self.row_state(row)[0] != "ready":
+            return row["url"]  # the engine goes on downloading it for the batch table
         return str(self.fetch.get(row.get("fetch_id") or "", {}).get("path") or "")
 
     def row_state(self, row: dict) -> tuple[str, dict]:
@@ -895,7 +919,8 @@ class PlaylistDialog(QDialog):
             failed("engine chưa kết nối")
 
     def cancel_fetch(self, ids: list[str]) -> None:
-        ids = [value for value in ids if value]
+        # A download that belongs to the batch table is the engine's to stop, once the table drops its link.
+        ids = [value for value in ids if value and value not in self.inherited]
         if ids and self.requester:
             self.requester("drive-fetch-cancel", {"ids": ids}, None, lambda _reason: None,
                            f"drive-cancel:{id(self)}:{uuid.uuid4().hex}")
@@ -1012,21 +1037,22 @@ class PlaylistDialog(QDialog):
         self.table_stack.setCurrentIndex(0 if self.rows else 1)
         count = len(self.rows)
         parts = [f"{count} video", f"tổng {format_clock(total_ms)}" + (" (chưa đủ)" if busy or failed else "")]
-        if count < 2:
-            parts.append("cần ít nhất 2 video")
-        self.total.setText(" · ".join(parts) if count else "Cần ít nhất 2 video")
+        if count < self.minimum:
+            parts.append(f"cần ít nhất {self.minimum} video")
+        self.total.setText(" · ".join(parts) if count else f"Cần ít nhất {self.minimum} video")
         if failed:
             self.state.set(f"{failed} video lỗi — xóa hoặc thử lại", "error")
         elif busy:
             progress = f" · {int(done_bytes * 100 / all_bytes)}%" if all_bytes else ""
             self.state.set(f"Đang tải/kiểm tra {busy} video{progress}", "info")
-        elif count >= 2:
+        elif count >= self.minimum:
             self.state.set("✓ Sẵn sàng phát", "live")
         else:
             self.state.set("Chưa đủ video", "neutral")
-        ready = count >= 2 and not failed and not busy
+        ready = count >= self.minimum and not failed and (not busy or self.minimum == 1)
         self.done_button.setEnabled(ready)
-        self.done_button.setToolTip("" if ready else "Cần ít nhất 2 video, tất cả đã tải xong và kiểm tra đạt.")
+        self.done_button.setToolTip("" if ready else "Cần ít nhất 2 video, tất cả đã tải xong và kiểm tra đạt." if self.minimum > 1
+                                    else "Cần ít nhất 1 video và không có video lỗi.")
         self.update_buttons()
         self.show_detail()
 
@@ -1102,15 +1128,17 @@ class PlaylistDialog(QDialog):
     # ------------------------------------------------------------ close
     def active_fetch_ids(self) -> list[str]:
         return [row["fetch_id"] for row in self.rows
-                if row["kind"] == "drive" and row.get("fetch_id") and self.row_state(row)[0] == "busy"]
+                if row["kind"] == "drive" and row.get("fetch_id") and row["fetch_id"] not in self.inherited
+                and self.row_state(row)[0] == "busy"]
 
     def accept(self) -> None:
         for row in self.rows:
-            if row["kind"] == "drive":
+            if row["kind"] == "drive" and self.row_state(row)[0] == "ready":
                 self.info[self.row_path(row)] = {"durationMs": int(self.fetch[row["fetch_id"]].get("durationMs") or 0),
                                                  "label": self.describe(self.fetch[row["fetch_id"]].get("media") or {})}
         # Ready items are only remembered by the engine for reuse; release them.
-        self.cancel_fetch([row.get("fetch_id") or "" for row in self.rows if row["kind"] == "drive"])
+        self.cancel_fetch([row.get("fetch_id") or "" for row in self.rows
+                           if row["kind"] == "drive" and self.row_state(row)[0] == "ready"])
         super().accept()
 
     def reject(self) -> None:

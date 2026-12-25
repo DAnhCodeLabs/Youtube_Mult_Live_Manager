@@ -21,6 +21,8 @@ FFPROBE = ROOT / "bin" / "ffprobe.exe"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 CHUNK = 16 * 1024
 SOCKET_BUFFER = 64 * 1024
+# RTMP handshake, connect and metadata stay below this; more than this is audio and video.
+SETUP_BYTES = 16 * 1024
 
 
 def free_port() -> int:
@@ -48,6 +50,7 @@ class Connection:
     closed_at: float | None = None
     process: subprocess.Popen | None = None
     bytes_in: int = 0
+    media_at: float | None = None  # first audio/video from the publisher
     tasks: list[asyncio.Task] = field(default_factory=list)
 
 
@@ -119,6 +122,8 @@ class RtmpLab:
                 server_writer.write(data)
                 await server_writer.drain()
                 connection.bytes_in += len(data)
+                if connection.media_at is None and connection.bytes_in > SETUP_BYTES:
+                    connection.media_at = time.monotonic()
                 if rate:
                     # Pace on the clock: Windows rounds each short sleep up to 16 ms, which halved the rate.
                     free_at = max(free_at, time.monotonic() - 0.05) + len(data) / rate
@@ -172,8 +177,18 @@ class RtmpLab:
         return [await asyncio.to_thread(media_seconds, connection.output) for connection in self.connections]
 
     def connected_seconds(self) -> float:
-        """Wall time with a publisher connected: what YouTube's own length follows."""
-        return sum((item.closed_at or time.monotonic()) - item.opened_at for item in self.connections)
+        """Wall time with a publisher sending: what YouTube's own length follows.
+
+        Counted from the first media: on a busy machine the handshake alone took 1.4 s per connection.
+        A throttled connection still drains its buffers after FFmpeg has gone, while the next one is
+        already open: that second is one second on air, not two.
+        """
+        total, reached = 0.0, 0.0
+        for item in sorted((item for item in self.connections if item.media_at), key=lambda item: item.media_at):
+            closed = item.closed_at or time.monotonic()
+            total += max(0.0, closed - max(item.media_at, reached))
+            reached = max(reached, closed)
+        return total
 
     def gaps(self) -> list[float]:
         """Seconds between one connection closing and the next one opening."""

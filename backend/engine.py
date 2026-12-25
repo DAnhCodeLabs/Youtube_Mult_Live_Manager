@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from .batch import BatchScheduler
 from .config_store import ConfigStore
 from .downloads import DownloadFailure, DriveDownloadManager, delete_video_asset, list_video_assets
 from .drive_fetch import DriveFetchQueue, sweep_partials
@@ -48,6 +49,7 @@ class StreamingEngine:
         self.telegram = TelegramService(config_path.with_name("telegram-settings.json"))
         self.settings = EngineSettingsStore(config_path.with_name("engine-settings.json"))
         self.manager.settings = self.settings
+        self.batch = BatchScheduler(config_path.with_name("batch-draft.json"), self.manager, self.drive_fetch, emit)
         self.drive_jobs = self.drive_job_store.load()
         self.drive_worker: asyncio.Task[None] | None = None
         self.drive_wakeup = asyncio.Event()
@@ -65,12 +67,14 @@ class StreamingEngine:
         self._reset_drive_jobs()
         self.drive_worker = asyncio.create_task(self._drive_job_worker(), name="drive-job-worker")
         self.drive_wakeup.set()
+        await self.batch.initialize()
 
     async def close(self, *, preserve_sessions: bool) -> None:
         self.closing = True
         if self.drive_worker:
             self.drive_worker.cancel()
             await asyncio.gather(self.drive_worker, return_exceptions=True)
+        await self.batch.close()
         try:
             await self.drive_fetch.close()
             await self.downloads.close()
@@ -435,7 +439,7 @@ class StreamingEngine:
             result: dict[str, Any] = {
                 "videos": list_video_assets(
                     self.downloads.video_dir,
-                    self.manager.protected_video_paths(),
+                    self.manager.protected_video_paths() + self.batch.video_paths(),
                 )
             }
             try:
@@ -490,9 +494,15 @@ class StreamingEngine:
             delete_video_asset(
                 self.downloads.video_dir,
                 str(params.get("path") or ""),
-                self.manager.protected_video_paths(),
+                self.manager.protected_video_paths() + self.batch.video_paths(),
             )
             return None
+        if command == "batch-load":
+            return self.batch.view()
+        if command == "batch-save":
+            return self.batch.save(params)
+        if command == "batch-schedule":
+            return self.batch.schedule(params)
         if command == "add":
             return await self.manager.add(StreamConfig.from_api(params.get("stream") or {}))
         if command == "update":

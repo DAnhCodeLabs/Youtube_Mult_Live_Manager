@@ -42,6 +42,10 @@ class FakeBridge(QObject):
         self.calls.append((command, params or {}, callbacks))
         return True
 
+    def flush(self, command, params, timeout=3.0):
+        self.calls.append((command, params, {}))
+        return True
+
     def close(self):
         self.closed = True
 

@@ -2,6 +2,18 @@
 
 ## Current version: 1.8.0 — 2026-12-22 (source; not packaged yet)
 
+### 1.8.0 batch scheduling — 2026-12-25
+
+- Tier 1 (all `manage.py verify` steps as parallel groups): 323 backend (18 new), 49 packaging/devtools, 87 client/Qt (21 new), audits, both smokes; nothing skipped.
+- Tier 2, real window against the real daemon on copies of the operator's videos: 20 rows pasted, one key conflict found, app closed after 4 of 19; all 19 were armed, the conflicting row stayed in the draft, no key in any JSON or log; same state after the engine was killed. This ran before the airtime change below.
+- Tier 2, on air: five batch rows after an engine restart, loopback ingest: started 0.08-0.24 s after their time, full length; the one throttled to 0.89x stayed on air 39.9 of 40 s.
+- Found on the way: a speed reconnect did not count the 1-2 s a working connection stays open while FFmpeg sends its queue (`_bank_airtime`).
+- `test_isolated_slow_link…` failed intermittently on a busy machine (up to 43.3 s for 40 s). A trace showed 40.07 s of media time: `RtmpLab.connected_seconds` counted the handshake (1.4 s per connection under load) and overlapping connections twice. It now starts at the first media and takes the union; the tolerance is unchanged. 8/8 failures under load became 9/9 passes.
+- Three existing tests let two simultaneous lives share one key, which `STREAM_KEY_IN_USE` now refuses; each live there has its own key.
+- Known, cosmetic: `requestedStartAt` in the session summary is empty for a timed live whose schedule was restored after an engine restart.
+
+Not verified: Server 2012 R2, real YouTube with batch-created lives, a real Google Drive download from the table, a packaged build.
+
 ### 1.8.0 machine window — 2026-12-24
 
 Evidence (Windows 11): all `manage.py verify` steps as parallel groups — 305 backend, 49 packaging/devtools, 66 client/Qt (11 new), audits, and both smokes; the smokes open the window with the app through Qt and `run.bat`, check a written log record and reopen it from the sidebar. Rendered on a 1920x1032 work area beside the app without overlap. One reading took about 80 ms of CPU before the thread walk was trimmed (every 2 s). Not verified: Server 2012 R2 (only documented calls that exist there are used), a packaged build.

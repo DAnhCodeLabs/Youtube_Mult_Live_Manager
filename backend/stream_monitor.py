@@ -42,6 +42,12 @@ class FfmpegMonitorMixin:
     @staticmethod
     def _bank_airtime(stream: RuntimeStream) -> None:
         """An attempt ended: keep the lag it never repaid, and finish if the entered duration is on air."""
+        if stream.slow_reconnect_requested and stream.attempt_media_origin_at is not None:
+            # We closed a working connection: it stayed on air while FFmpeg sent its queue, 1-2 s after its last
+            # report. (After a network failure the exit comes long after the connection died, so not then.)
+            elapsed_us = round((time.monotonic() - stream.attempt_media_origin_at) * 1_000_000)
+            media_us = max(0, stream.last_output_us - stream.attempt_media_origin_us)
+            stream.attempt_lag_us = max(stream.attempt_lag_us, elapsed_us - media_us)
         stream.slow_airtime_us += stream.counted_lag_us()
         stream.attempt_lag_us = 0
         if stream.slow_airtime_us and stream.is_timed() and stream.on_air_us() >= stream.session_target_media_us:

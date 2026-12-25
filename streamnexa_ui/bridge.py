@@ -16,6 +16,7 @@ UI_COMMANDS = {
     "inspect-video",
     "list", "add", "update", "delete", "start", "stop",
     "list-videos", "delete-video", "list-drive-jobs", "queue-drive-stream", "cancel-drive-job", "dismiss-drive-job",
+    "batch-load", "batch-save", "batch-schedule",
     "drive-fetch-add", "drive-fetch-cancel", "drive-fetch-list",
     "telegram-status", "telegram-verify", "telegram-discover-chats", "telegram-save", "telegram-test",
     "telegram-set-enabled", "telegram-remove", "get-settings", "update-settings",
@@ -33,7 +34,7 @@ class EventMailbox:
     def post(self, event: str, payload: Any) -> None:
         if event == "download-progress":
             key = f"progress:{(payload or {}).get('downloadId', '')}"
-        elif event in {"state", "drive-job-state", "drive-fetch-state", "ready", "backend-exit", "protocol-error"}:
+        elif event in {"state", "drive-job-state", "drive-fetch-state", "batch-state", "ready", "backend-exit", "protocol-error"}:
             key = "connection" if event in {"ready", "backend-exit", "protocol-error"} else event
         else:
             key = ""
@@ -98,6 +99,16 @@ class EngineBridge(QObject):
 
         (self.controls if command in CONTROL_COMMANDS else self.workers).submit(worker)
         return True
+
+    def flush(self, command: str, params: dict, timeout: float = 3.0) -> bool:
+        """One last request while the app closes; `close` cancels whatever is still queued."""
+        if self.closed or command not in UI_COMMANDS:
+            return False
+        try:
+            self.client.request(command, params, timeout)
+            return True
+        except Exception:
+            return False
 
     def drain(self) -> None:
         if self.closed:

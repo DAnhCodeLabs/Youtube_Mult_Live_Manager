@@ -21,7 +21,7 @@ def validate_package(package: Path) -> None:
         raise RuntimeError("Qt Widgets/platform plugin missing")
     forbidden_extensions = {".py", ".pyc", ".pyo", ".ts", ".tsx", ".mjs", ".map", ".asar"}
     sensitive_names = {"engine.token", "streams.json", "runtime-state.json", "drive-jobs.json",
-                       "telegram-settings.json", "duration-calibration.json"}
+                       "telegram-settings.json", "duration-calibration.json", "batch-draft.json"}
     for file in package.rglob("*"):
         if file.is_file() and (file.name.lower().removesuffix(".bak") in sensitive_names or
                               file.suffix.lower() in forbidden_extensions or

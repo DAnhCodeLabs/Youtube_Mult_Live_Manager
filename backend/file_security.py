@@ -28,6 +28,7 @@ SENSITIVE_FILE_NAMES = (
     "drive-jobs.json", "drive-jobs.json.bak",
     "duration-calibration.json", "duration-calibration.json.bak",
     "telegram-settings.json", "telegram-settings.json.bak",
+    "batch-draft.json", "batch-draft.json.bak",
 )
 TOKEN_FILE_NAME = "engine.token"
 

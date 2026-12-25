@@ -36,7 +36,7 @@ All paths above are relative to `docs/ai-context/`.
 
 ## Architectural invariants to protect
 
-- Saving a stream configuration never starts or arms it; only an explicit Start command creates a session.
+- Saving a stream configuration never starts or arms it; only an explicit Start command (`start`, or `batch-schedule` for the rows the operator confirmed) creates a session.
 - The Python engine is UI-independent. Closing Qt must not stop schedules or FFmpeg.
 - Qt is a native client with a fixed business-command allowlist and authenticated loopback protocol. Keep UI requests/launch outside the widget thread; callbacks and widget updates stay on the UI thread. UI imports no backend business modules.
 - Streaming remains copy-only for video: accepted H.264 or H.265 (as enhanced RTMP `hvc1`) 8-bit `yuv420p`/`yuvj420p`, progressive CFR up to 60 FPS and 8K, with required AAC audio normalized by FFmpeg. Do not silently add video transcoding, scaling, FPS conversion, deinterlacing, rotation, or source-file mutation.

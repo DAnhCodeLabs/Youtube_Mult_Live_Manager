@@ -22,6 +22,7 @@ REQUIRED_CAPABILITIES = {
     "playlist-v1",
     "speed-guard-v1",
     "drive-playlist-v1",
+    "batch-schedule-v1",
     "operational-journal-v1",
     "single-pass-playback-v1",
 }

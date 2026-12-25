@@ -47,6 +47,11 @@ def _draw(name: str, painter: QPainter, color: str) -> None:
         for y in (6, 12, 18):
             painter.drawLine(QPointF(8, y), QPointF(21, y))
             painter.drawPoint(QPointF(3.5, y))
+    elif name == "grid":
+        painter.drawRoundedRect(QRectF(3, 4, 18, 16), 2, 2)
+        painter.drawLine(QPointF(3, 10), QPointF(21, 10))
+        painter.drawLine(QPointF(3, 15), QPointF(21, 15))
+        painter.drawLine(QPointF(10, 10), QPointF(10, 20))
     elif name == "send":
         path = QPainterPath(QPointF(22, 3))
         for x, y in ((2, 11), (9, 14), (12, 21)):
