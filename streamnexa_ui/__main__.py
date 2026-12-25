@@ -7,6 +7,7 @@ import json
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 from PySide2.QtCore import QLockFile, QMimeData, QStandardPaths, QTimer, Qt
@@ -250,6 +251,19 @@ def main(argv: list[str] | None = None) -> int:
                             raise RuntimeError("Compiled batch check failed")
                         if args.screenshot:
                             window.grab().save(str(args.screenshot.with_name(args.screenshot.stem + "-batch.png")))
+                        # Excel in the compiled image: write a workbook, read it on the preview's own thread.
+                        from .import_dialog import ImportDialog
+                        from .schedule_book import example_rows, write_schedule
+                        path = write_schedule(batch.excel_folder(), "smoke", example_rows(datetime.now()), paths.icon())
+                        preview = ImportDialog(window, path, batch.library(), lambda: 0, batch.plan_import, lambda: "")
+                        preview.show()
+                        until = time.monotonic() + 8
+                        while preview.plan is None and time.monotonic() < until:
+                            app.processEvents()
+                            time.sleep(0.02)
+                        if preview.plan is None or len(preview.plan.lines) != 4 or len(preview.table.rows_model.rows) != 4:
+                            raise RuntimeError("Compiled Excel import failed: " + preview.message.text())
+                        preview.reject()
                         batch.select([0, 1])
                         batch.delete_rows()
                         window.show_page(0)

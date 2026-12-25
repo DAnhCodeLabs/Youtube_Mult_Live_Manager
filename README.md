@@ -72,9 +72,20 @@ git pull
 
 - Trang **Lên lịch hàng loạt**: mỗi dòng là một live, tối đa 100 dòng. Bảng luôn nằm gọn trong một màn hình, nhiều dòng thì sang trang.
 - Nhập tên live trước, các nút trên dòng đó mới bấm được. Cách phát là ô chọn; Video là nút mở cửa sổ chọn file hoặc dán link Google Drive; giờ bắt đầu gõ `20:00` hoặc `25/12 20:00`.
-- Dán được từ Excel và Google Sheets, tạo dòng từ nhiều video, nhân đôi, điền xuống, điền giờ cách đều, hoàn tác.
+- Dán được từ Excel và Google Sheets, tạo dòng từ nhiều video. Bấm chuột phải vào bảng để nhân đôi dòng, điền xuống (Ctrl+D), điền giờ cách đều, hoàn tác (Ctrl+Z) và mở cài đặt chung.
 - App kiểm tra từng dòng và báo lý do: thiếu thông tin, video hỏng, giờ đã qua, hai live trùng khóa và trùng giờ.
 - Bản nháp tự lưu, khóa luồng được mã hóa. Dòng chưa đạt ở lại bảng, không chặn dòng khác. Lên lịch xong có thể đóng app.
+
+**Nhập từ file Excel** (nút **Excel** ở trang này; máy chạy ứng dụng không cần cài Excel):
+
+1. Bấm **Excel → Lấy file mẫu để điền**. File được lưu trong `data/excel`; chép sang máy có Excel nếu cần. File có sẵn danh sách chọn, cột tự kiểm tra, trang ví dụ và trang hướng dẫn.
+2. Điền mỗi live một dòng. Ô Video nhận đường dẫn file, đường dẫn thư mục (lấy mọi video bên trong) hoặc link Google Drive; nhiều video thì xuống dòng bằng Alt+Enter.
+3. Bấm **Excel → Nhập từ file Excel…** hoặc kéo thả file vào bảng. File đúng hết thì vào bảng ngay và **thay toàn bộ bảng cũ**. Có dòng sai thì ứng dụng chỉ rõ; sửa trong Excel, lưu rồi bấm **Đọc lại file**.
+4. Muốn đổi gì, sửa file rồi nhập lại. Ô khóa để trống thì live cùng tên giữ khóa đã dán trong ứng dụng. Nhập xong chưa phát gì; bạn kiểm tra rồi bấm **Lên lịch**. Ctrl+Z để hoàn tác.
+
+Link Google Drive đã tải rồi được dùng lại, kể cả ở live khác, khi nhập lại file hoặc sau khi khởi động lại máy. Muốn tải bản mới của cùng link, xóa video đó ở Kho video trước.
+
+**Excel → Xuất bảng này ra Excel** để sửa hàng loạt rồi nhập lại; khóa luồng không bao giờ được xuất ra. Ngược lại, khóa bạn tự gõ vào file Excel là chữ thường: đừng chia sẻ file đó, hoặc để trống và dán khóa trong ứng dụng.
 
 ### Xóa nhiều dòng
 

@@ -12,7 +12,7 @@ from typing import Any, Awaitable, Callable
 from .batch import BatchScheduler
 from .config_store import ConfigStore
 from .downloads import DownloadFailure, DriveDownloadManager, delete_video_asset, list_video_assets
-from .drive_fetch import DriveFetchQueue, sweep_partials
+from .drive_fetch import DriveFetchQueue, drive_file_id, sweep_partials
 from .drive_job_store import DriveJobStore
 from .manager import BusinessError, StreamManager
 from .engine_settings import EngineSettingsStore, SettingsError
@@ -380,8 +380,12 @@ class StreamingEngine:
                 await self._emit_drive_jobs()
                 if job_id not in self.drive_jobs:
                     continue
-                await self.downloads.start(str(job["url"]), job_id)
-                destination = await self.downloads.wait(job_id)
+                file_id = drive_file_id(str(job["url"]))
+                destination = self.drive_fetch.library.find(file_id)
+                if destination is None:
+                    await self.downloads.start(str(job["url"]), job_id)
+                    destination = await self.downloads.wait(job_id)
+                    self.drive_fetch.library.remember(file_id, destination)
                 if job_id not in self.drive_jobs:
                     continue
                 config = StreamConfig.from_api(job["stream"])

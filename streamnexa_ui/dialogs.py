@@ -455,12 +455,15 @@ class VideoPicker(QDialog):
     Windows dialog adds its own recent-folder history; this browser reads the file system only and
     stores nothing outside the application.
     """
+    TITLE, PATTERNS, ACCEPT, LIBRARY = "Chọn video", VIDEO_PATTERNS, "Chọn video", "Kho video"
+    HINT = "H.264/H.265 + AAC · " + " ".join(pattern[1:] for pattern in VIDEO_PATTERNS)
+
     def __init__(self, parent: QWidget, start: Path | None, library: Path | None, *, multi: bool = False) -> None:
         super().__init__(parent)
         self.multi = multi
         self.selected_paths: list[str] = []
         self.setObjectName("streamDialog")
-        self.setWindowTitle("Chọn video")
+        self.setWindowTitle(self.TITLE)
         self.setWindowModality(Qt.WindowModal)
         self.setFixedSize(860, 540)
         self.selected = ""
@@ -468,8 +471,8 @@ class VideoPicker(QDialog):
         outer.setContentsMargins(20, 18, 20, 16)
         outer.setSpacing(12)
         head = QHBoxLayout()
-        head.addWidget(label("Chọn video", "cardTitle"), 1)
-        head.addWidget(label("H.264/H.265 + AAC · " + " ".join(pattern[1:] for pattern in VIDEO_PATTERNS), "muted"))
+        head.addWidget(label(self.TITLE, "cardTitle"), 1)
+        head.addWidget(label(self.HINT, "muted"))
         outer.addLayout(head)
 
         bar = QHBoxLayout()
@@ -490,7 +493,7 @@ class VideoPicker(QDialog):
         places: list[tuple[str, str]] = []
         if library is not None:
             library.mkdir(parents=True, exist_ok=True)
-            places.append(("Kho video", str(library)))
+            places.append((self.LIBRARY, str(library)))
         for title, location in (("Desktop", QStandardPaths.DesktopLocation), ("Tải xuống", QStandardPaths.DownloadLocation),
                                 ("Video", QStandardPaths.MoviesLocation)):
             folder = QStandardPaths.writableLocation(location)
@@ -507,7 +510,7 @@ class VideoPicker(QDialog):
 
         self.model = QFileSystemModel(self)
         self.model.setFilter(QDir.AllDirs | QDir.Files | QDir.NoDotAndDotDot)
-        self.model.setNameFilters(VIDEO_PATTERNS)
+        self.model.setNameFilters(self.PATTERNS)
         self.model.setNameFilterDisables(False)
         self.model.setReadOnly(True)
         self.model.setRootPath("")
@@ -531,7 +534,7 @@ class VideoPicker(QDialog):
         self.chosen = ElidedLabel("Chưa chọn file", "muted", Qt.ElideMiddle)
         footer.addWidget(self.chosen, 1)
         footer.addWidget(button("Hủy", self.reject))
-        self.accept_button = button("Chọn video", self.accept_selected, "primary")
+        self.accept_button = button(self.ACCEPT, self.accept_selected, "primary")
         self.accept_button.setEnabled(False)
         footer.addWidget(self.accept_button)
         outer.addLayout(footer)

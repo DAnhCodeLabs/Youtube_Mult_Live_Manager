@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from .atomic_store import backup_path_for, cleanup_stale_temps, json_document_is, write_json_atomic
 from .downloads import (ActiveDownload, DownloadCancelled, DownloadFailure, DriveDownloadManager,
                         MIN_FREE_DISK_BYTES)
 from .media import MediaProbeError, create_stream_plan, parse_probe
@@ -91,6 +92,84 @@ def format_bytes(value: int) -> str:
             return (f"{size:.0f} {unit}" if unit in {"B", "KB"} else f"{size:.1f} {unit}").replace(".", ",")
         size /= 1024
     return f"{size:.1f} TB"
+
+
+class DriveLibrary:
+    """Which finished video belongs to which Drive file, kept across engine restarts.
+
+    A link that comes back (another live, an edited row, a schedule imported again) uses the file that is
+    already in the library. An entry counts only while the file is unchanged: same size, same time. Losing
+    the index only means downloading again, so no problem with it ever stops anything.
+    """
+    LIMIT = 5_000
+
+    def __init__(self, path: Path, video_dir: Path) -> None:
+        self.path, self.video_dir = path, video_dir
+        self.entries: dict[str, dict[str, Any]] | None = None
+
+    _valid = staticmethod(json_document_is(lambda payload: isinstance(payload, dict) and isinstance(payload.get("files"), dict)))
+
+    def _load(self) -> dict[str, dict[str, Any]]:
+        if self.entries is None:
+            self.entries = {}
+            cleanup_stale_temps(self.path)
+            for candidate in (self.path, backup_path_for(self.path)):
+                if self._valid(candidate):
+                    files = json.loads(candidate.read_text(encoding="utf-8-sig"))["files"]
+                    self.entries = {str(key): value for key, value in files.items() if isinstance(value, dict)}
+                    break
+        return self.entries
+
+    def find(self, file_id: str) -> Path | None:
+        entry = self._load().get(file_id)
+        if entry is None:
+            return None
+        name = str(entry.get("name") or "")
+        try:
+            path = self.video_dir / name
+            if name and Path(name).name == name and path.is_file():
+                stat = path.stat()
+                if stat.st_size > 0 and (stat.st_size, stat.st_mtime_ns) == (entry.get("size"), entry.get("mtimeNs")):
+                    return path
+        except (OSError, ValueError):
+            pass
+        self.forget(file_id)
+        return None
+
+    def remember(self, file_id: str, path: Path) -> None:
+        try:
+            if not file_id or path.resolve().parent != self.video_dir.resolve():
+                return
+            stat = path.stat()
+        except OSError:
+            return
+        entries = self._load()
+        entry = {"name": path.name, "size": stat.st_size, "mtimeNs": stat.st_mtime_ns}
+        if entries.pop(file_id, None) == entry:
+            entries[file_id] = entry
+            return
+        entries[file_id] = entry
+        for oldest in list(entries)[:max(0, len(entries) - self.LIMIT)]:
+            del entries[oldest]
+        self._save()
+
+    def forget(self, file_id: str) -> None:
+        if self._load().pop(file_id, None) is not None:
+            self._save()
+
+    def _save(self) -> None:
+        try:
+            write_json_atomic(self.path, {"version": 1, "files": self.entries}, backup_validator=self._valid)
+        except OSError:
+            pass  # still remembered until the engine restarts
+
+
+def drive_file_id(url: str) -> str:
+    """The Drive file behind a link, '' when it is not a file link."""
+    try:
+        return DriveDownloadManager._extract_file_id(DriveDownloadManager.validate_url(url))
+    except DownloadFailure:
+        return ""
 
 
 @dataclass(slots=True)
@@ -189,7 +268,10 @@ async def _probe_head(ffprobe: Path, partial: Path) -> MediaProbeError | None:
 
 
 class DriveFetchQueue:
-    def __init__(self, video_dir: Path, ffprobe: Path, emit: EmitCallback, inspect: Inspector) -> None:
+    def __init__(self, video_dir: Path, ffprobe: Path, emit: EmitCallback, inspect: Inspector,
+                 library: DriveLibrary | None = None) -> None:
+        self.library = library or DriveLibrary(video_dir.with_name("drive-library.json"), video_dir)
+        self.file_locks: dict[str, asyncio.Lock] = {}  # two links to one file: the second waits and reuses it
         self.video_dir = video_dir
         self.ffprobe = ffprobe
         self.emit = emit
@@ -310,9 +392,47 @@ class DriveFetchQueue:
     async def _attempt(self, item: FetchItem, downloader: DriveDownloadManager) -> None:
         item.status, item.code, item.message = "checking", "", ""
         self._changed()
+        async with self.file_locks.setdefault(item.file_id, asyncio.Lock()):
+            if item.cancelled or await self._reuse(item, self.library.find(item.file_id)):
+                return
+            await self._fetch(item, downloader)
+
+    async def _reuse(self, item: FetchItem, path: Path | None) -> bool:
+        """Use a file that is already in the library, once it passes the same check as a new download."""
+        if path is None:
+            return False
+        item.file_name, item.status = path.name, "verifying"
+        self._changed()
+        try:
+            size = path.stat().st_size
+            async with self.verify_slots:
+                result = await self.inspect(path)
+        except Exception:
+            self.library.forget(item.file_id)  # damaged or not this video: download it, leave the file alone
+            item.file_name, item.status = "", "checking"
+            return False
+        if not item.cancelled:
+            item.total_bytes = item.downloaded_bytes = size
+            self.library.remember(item.file_id, path)
+            self.ready_files[item.file_id] = (str(path), size, result)
+            self._ready(item, str(path), result)
+        return True
+
+    def _same_name_and_size(self, name: str, total: int | None) -> Path | None:
+        """A file downloaded before the library remembered links: Drive reports exactly its name and size."""
+        path = self.video_dir / name
+        try:
+            return path if total and path.is_file() and path.stat().st_size == total else None
+        except OSError:
+            return None
+
+    async def _fetch(self, item: FetchItem, downloader: DriveDownloadManager) -> None:
         async with self.preflight_slots:
             name, total = await asyncio.to_thread(downloader.preflight, item.url)
         if item.cancelled:
+            return
+        item.file_name, item.total_bytes = name, total
+        if await self._reuse(item, self._same_name_and_size(name, total)):
             return
         item.file_name, item.total_bytes = name, total
         self._check_space(item)
@@ -338,6 +458,7 @@ class DriveFetchQueue:
         if item.cancelled:
             return
         size = destination.stat().st_size
+        self.library.remember(item.file_id, destination)
         self.ready_files[item.file_id] = (str(destination), size, result)
         self._ready(item, str(destination), result)
 

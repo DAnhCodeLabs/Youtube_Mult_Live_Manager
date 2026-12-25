@@ -7,10 +7,10 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide2.QtCore import QItemSelectionModel, Qt
-from PySide2.QtGui import QFontMetrics
+from PySide2.QtCore import QItemSelectionModel, QPoint, Qt
+from PySide2.QtGui import QContextMenuEvent, QFontMetrics
 from PySide2.QtTest import QTest
-from PySide2.QtWidgets import QComboBox, QDialog, QLineEdit
+from PySide2.QtWidgets import QApplication, QComboBox, QDialog, QLineEdit, QPushButton
 
 from streamnexa_ui import batch as batch_module
 from streamnexa_ui import sheet
@@ -99,6 +99,48 @@ class BatchPageTests(unittest.TestCase):
     def fill(self, count: int, **values) -> None:
         self.page.add_rows([new_row(name=f"L{number}", keySaved=True, keyHint="abcd", videos=["C:/a.mp4"], **values) for number in range(count)])
 
+    def test_few_buttons_and_the_rest_on_a_right_click(self) -> None:
+        shown = lambda: [item.text() for item in self.window.findChildren(QPushButton) if item.isVisible()]  # noqa: E731
+        self.fill(2, startAt="01-01-2099 20:00:00")
+        self.flush()
+        self.judge("ok", "ok")
+        for text in ("Nhân đôi", "Điền xuống", "Điền giờ…", "Hoàn tác", "Cài đặt…", "Kiểm tra lại"):
+            self.assertNotIn(text, shown())
+        for text in ("Excel", "Thêm từ video…", "Xóa dòng"):
+            self.assertIn(text, shown())
+        self.judge("ok", "error", summary={"ready": 1, "failed": 1})
+        self.assertIn("Kiểm tra lại", shown())  # only when a line failed, e.g. its file has been copied since
+        self.page.check_button.click()
+        self.assertTrue(self.flush()["retry"])
+        with patch.object(self.page.menu, "popup") as opened:
+            QApplication.sendEvent(self.page.table.viewport(), QContextMenuEvent(QContextMenuEvent.Mouse, QPoint(40, 20), self.page.table.viewport().mapToGlobal(QPoint(40, 20))))
+        opened.assert_called_once()
+        self.page.select([0])
+        self.page.copy_action.trigger()
+        self.assertEqual([row["name"] for row in self.page.rows], ["L0", "L1", "L0"])
+        self.assertTrue(self.page.undo_action.isEnabled())
+        self.page.undo_action.trigger()
+        self.assertEqual(len(self.page.rows), 2)
+        self.page.redo_action.trigger()
+        self.assertEqual(len(self.page.rows), 3)
+        for action, dialog in ((self.page.times_action, "FillTimesDialog"), (self.page.defaults_action, "DefaultsDialog")):
+            with patch.object(batch_module, dialog) as created, patch.object(self.page, "run_dialog", return_value=False):
+                action.trigger()
+            created.assert_called_once()
+
+    def test_a_change_made_right_after_a_reconnect_wins_over_the_old_draft(self) -> None:
+        self.fill(3)
+        self.flush()
+        old = [{**row, "key": ""} for row in self.page.rows]
+        self.page.offline()
+        self.page.ready()  # asks for the draft; before it arrives the operator edits one row and drops another
+        self.page.type_into(0, NAME, "Đã sửa")
+        self.choose((2, NAME))
+        self.page.delete_rows()
+        self.page.load({"rows": old, "defaults": {}, "state": {"revision": 0, "phase": "idle", "rows": {}}})
+        self.assertEqual([row["name"] for row in self.page.rows], ["Đã sửa", "L1"])
+        self.assertEqual([row["name"] for row in self.flush()["rows"]], ["Đã sửa", "L1"])
+
     # ---------------------------------------------------------------- layout
     def test_the_table_always_fits_without_scrolling(self) -> None:
         self.fill(30)
@@ -116,11 +158,11 @@ class BatchPageTests(unittest.TestCase):
             for column, caption in enumerate(batch_module.HEADERS):
                 self.assertLessEqual(QFontMetrics(font).horizontalAdvance(caption) + 9, table.columnWidth(column), (size, caption))
             edge = self.page.mapToGlobal(self.page.rect().bottomRight())
-            for widget in (self.page.message, self.page.table, self.page.defaults_button, self.page.schedule_button, self.page.following):
+            for widget in (self.page.message, self.page.table, self.page.delete_button, self.page.schedule_button, self.page.following):
                 corner = widget.mapToGlobal(widget.rect().bottomRight())
                 self.assertLessEqual(corner.x(), edge.x(), widget)
                 self.assertLessEqual(corner.y(), edge.y(), widget)
-            for tool in (self.page.from_videos_button, self.page.copy_button, self.page.times_button, self.page.defaults_button):
+            for tool in (self.page.excel_button, self.page.from_videos_button, self.page.delete_button):
                 self.assertGreaterEqual(tool.width(), tool.sizeHint().width(), tool.text())
         for caption in ("Lên lịch 100 live", "Lên lịch 88 · Lưu 12", "Đang lên lịch 100/100"):
             self.page.schedule_button.setText(caption)

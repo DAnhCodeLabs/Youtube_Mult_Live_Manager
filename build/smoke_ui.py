@@ -145,7 +145,7 @@ def main() -> None:
             if client.request("list")["streams"][0]["status"] != "Stopped":
                 raise RuntimeError("Native single-pass schedule Stop failed")
             client.request("delete", {"id": stream_id})
-            print(f"QT_{'BAT_LAUNCHER' if args.launcher else 'NATIVE'}_SMOKE_GREEN: visible window, authentication, 4 pages, batch table, single instance, UI-close independence, single-pass inspection/save/schedule/stop, playlist form/editor (Drive link paste) and network settings"
+            print(f"QT_{'BAT_LAUNCHER' if args.launcher else 'NATIVE'}_SMOKE_GREEN: visible window, authentication, 4 pages, batch table, Excel import, single instance, UI-close independence, single-pass inspection/save/schedule/stop, playlist form/editor (Drive link paste) and network settings"
                   + (", cold engine start without console" if not package else ""))
         finally:
             # A source engine deliberately outlives the UI process. Shut down

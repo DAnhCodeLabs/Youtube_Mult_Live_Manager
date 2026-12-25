@@ -20,7 +20,7 @@ def run(*arguments: str | Path) -> None:
 def tests() -> None:
     run(sys.executable, "-m", "unittest", "discover", "-s", "backend/tests", "-v")
     run(sys.executable, "-m", "unittest", "tests.test_packaging", "tests.test_devtools", "-v")
-    run(UI, "-m", "unittest", "tests.test_client", "tests.test_qt_ui", "tests.test_machine", "tests.test_batch_ui", "-v")
+    run(UI, "-m", "unittest", "tests.test_client", "tests.test_qt_ui", "tests.test_machine", "tests.test_batch_ui", "tests.test_excel", "-v")
 
 
 def verify() -> None:

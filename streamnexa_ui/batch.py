@@ -15,9 +15,12 @@ from typing import Any, Callable
 from PySide2.QtCore import QAbstractTableModel, QDateTime, QEvent, QItemSelection, QItemSelectionModel, QModelIndex, QRect, Qt, QTimer, Signal
 from PySide2.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPen
 from PySide2.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDateTimeEdit, QDialog, QFrame, QHBoxLayout,
-                               QHeaderView, QLineEdit, QSpinBox, QStyle, QStyledItemDelegate, QTableView, QVBoxLayout, QWidget)
+                               QHeaderView, QLineEdit, QMenu, QSpinBox, QStyle, QStyledItemDelegate, QTableView, QVBoxLayout, QWidget)
 
 from .dialogs import PlaylistDialog, VideoPicker, format_clock
+from .import_dialog import ExcelPicker, ImportDialog, Reader, is_schedule_file
+from .schedule_book import write_schedule
+from .schedule_file import Plan, Schedule, build_plan
 from .sheet import (MODE_NAMES, MODES, START_FORMAT, format_table, is_link, looks_like_video, parse_duration, parse_mode,
                     parse_start, parse_table, parse_videos, show_duration, show_start)
 from .theme import ACCENT, ACCENT_SOFT, BORDER, BORDER_STRONG, GROUND, MUTED, SURFACE, SURFACE_ALT, TEXT, TONES
@@ -305,6 +308,10 @@ class SheetTable(QTableView):
                 and len(self.selectedIndexes()) == 1 and index == self.currentIndex()):
             self.page.activate_cell(index)
 
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        self.page.menu.popup(event.globalPos())
+        event.accept()
+
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         index = self.indexAt(event.pos())
         if event.button() == Qt.LeftButton and index.isValid() and index.column() in (NAME, KEY) and index.flags() & Qt.ItemIsEditable:
@@ -477,25 +484,40 @@ class BatchPage(QWidget):
         layout.setSpacing(12)
         tools = QHBoxLayout()
         tools.setSpacing(6)
+        self.importing = False
+        self.excel_button = button("Excel", lambda: None, glyph="grid")
+        self.excel_button.setToolTip("Nhập lịch từ file Excel, lấy file mẫu hoặc xuất bảng này")
+        self.excel_menu = QMenu(self.excel_button)
+        self.import_action = self.excel_menu.addAction("Nhập từ file Excel…")
+        self.import_action.triggered.connect(lambda _checked=False: self.import_excel())
+        self.excel_menu.addSeparator()
+        self.template_action = self.excel_menu.addAction("Lấy file mẫu để điền")
+        self.template_action.triggered.connect(lambda _checked=False: self.save_template())
+        self.export_action = self.excel_menu.addAction("Xuất bảng này ra Excel")
+        self.export_action.triggered.connect(lambda _checked=False: self.export_excel())
+        self.excel_menu.addSeparator()
+        self.excel_menu.addAction("Mở thư mục file Excel").triggered.connect(lambda _checked=False: self.host.open_folder(self.excel_folder()))
+        self.excel_button.setMenu(self.excel_menu)
+        self.setAcceptDrops(True)
         self.from_videos_button = button("Thêm từ video…", self.add_from_videos, glyph="plus")
         self.from_videos_button.setToolTip("Chọn nhiều video: mỗi video thành một dòng")
-        self.copy_button = button("Nhân đôi", self.duplicate)
         self.delete_button = button("Xóa dòng", self.delete_rows)
-        self.down_button = button("Điền xuống", self.fill_down)
-        self.down_button.setToolTip("Chép ô trên cùng xuống các ô đang chọn (Ctrl+D)")
-        self.times_button = button("Điền giờ…", self.fill_times)
-        self.undo_button = button("Hoàn tác", self.undo)
-        self.undo_button.setToolTip("Ctrl+Z · làm lại: Ctrl+Y")
-        self.defaults_button = button("Cài đặt chung…", self.edit_defaults)
-        for widget in (self.from_videos_button, self.copy_button, self.delete_button, self.down_button, self.times_button):
+        for widget in (self.excel_button, self.from_videos_button, self.delete_button):
             tools.addWidget(widget)
         tools.addStretch(1)
-        tools.addWidget(self.undo_button)
-        tools.addWidget(self.defaults_button)
+        # Everything used now and then: a right click on the table, or its key.
+        self.menu = QMenu(self)
+        self.copy_action, self.down_action, self.times_action, self.undo_action, self.redo_action, self.defaults_action = (
+            self._menu_action(text, run) for text, run in (
+                ("Nhân đôi dòng", self.duplicate), ("Điền xuống\tCtrl+D", self.fill_down), ("Điền giờ cách đều…", self.fill_times),
+                ("Hoàn tác\tCtrl+Z", self.undo), ("Làm lại\tCtrl+Y", self.redo), ("Cài đặt chung…", self.edit_defaults)))
+        self.menu.insertSeparator(self.undo_action)
+        self.menu.insertSeparator(self.defaults_action)
         for number in range(tools.count()):
             widget = tools.itemAt(number).widget()
             if widget is not None:
                 widget.setProperty("size", "small")
+        self.excel_button.setMinimumWidth(98)  # Qt leaves the menu arrow out of the size hint
         layout.addLayout(tools)
 
         frame = card()
@@ -553,6 +575,11 @@ class BatchPage(QWidget):
         self.save_timer.setSingleShot(True)
         self.save_timer.timeout.connect(self.save)
         self.render_side()
+
+    def _menu_action(self, text: str, run: Callable[[], None]):
+        action = self.menu.addAction(text)
+        action.triggered.connect(lambda _checked=False: run())
+        return action
 
     # ------------------------------------------------------------------ cells
     def row_at(self, view_row: int) -> dict[str, Any] | None:
@@ -811,6 +838,107 @@ class BatchPage(QWidget):
             self.snapshot()
             self.add_rows([new_row(name=Path(path).stem[:200], videos=[path]) for path in picker.selected_paths])
 
+    # ------------------------------------------------------------------ Excel
+    def excel_folder(self) -> Path:
+        return self.host.paths.data / "excel"
+
+    def pick_excel(self) -> str:
+        picker = ExcelPicker(self.host, self.excel_folder(), self.excel_folder())
+        return picker.selected if self.run_dialog(picker) else ""
+
+    def import_excel(self, path: str = "") -> None:
+        """The file becomes the table. A clean file goes straight in; one with mistakes shows them first."""
+        if self.locked or not self.loaded or self.importing:
+            return
+        path = path or self.pick_excel()
+        if not path:
+            return
+        self.importing = True
+        self.notice, self.problem = f"Đang đọc {Path(path).name}…", ""
+        self.render_side()
+        self.reader = Reader()  # a new one each time: a late answer of an older file goes nowhere
+        self.reader.done.connect(lambda _generation, result, file=Path(path): self.file_read(file, result))
+        self.reader.start(0, Path(path), [Path(path).parent, self.library()], "")
+
+    def file_read(self, path: Path, result: object) -> None:
+        self.importing, self.notice = False, ""
+        if self.host.closing:
+            return
+        if isinstance(result, tuple) and len(result[0]) == 1:
+            plan = self.plan_import(result[1])
+            if plan.clean:
+                self.apply_import(plan)
+                return
+        dialog = ImportDialog(self.host, path, self.library(), lambda: sum(not is_blank(row) for row in self.rows), self.plan_import, self.pick_excel, result)
+        if self.run_dialog(dialog) and dialog.schedule is not None:
+            self.apply_import(self.plan_import(dialog.schedule))
+        else:
+            self.render_side()
+
+    def plan_import(self, schedule: Schedule) -> Plan:
+        return build_plan(schedule, self.rows, new_row)
+
+    def apply_import(self, plan: Plan) -> None:
+        good = plan.good
+        if self.locked:
+            self.notice = "Engine đang lên lịch nên chưa nhập được. Hãy nhập lại sau khi xong."
+            self.render_side()
+            return
+        if not good:
+            return
+        before = sum(not is_blank(row) for row in self.rows)
+        self.snapshot()
+        self.rows, self.offset = plan.rows, 0
+        text = f"Đã nhập {len(good)} live từ Excel" + (f", thay cho {before} live trong bảng cũ" if before else "") + "."
+        kept = sum(line.kept_key for line in good)
+        if kept:
+            text += f" Giữ khóa đã lưu của {kept} live cùng tên."
+        skipped = [str(line.number) for line in plan.lines if line.errors]
+        if skipped:
+            text += f" Bỏ dòng lỗi: {', '.join(skipped[:8])}{'…' if len(skipped) > 8 else ''}."
+        self.touch(text + " Ctrl+Z để hoàn tác.")
+        self.select([0])
+
+    def _write_excel(self, stem: str, rows: list[dict[str, Any]], done: str) -> None:
+        try:
+            path = write_schedule(self.excel_folder(), stem, rows, self.host.paths.icon())
+        except OSError as exc:
+            self.problem = f"Chưa lưu được file Excel: {exc}"
+            self.render_side()
+            return
+        self.notice, self.problem = f"{done}: {path}", ""
+        self.render_side()
+        self.host.open_folder(path.parent)
+
+    def save_template(self) -> None:
+        self._write_excel("LiveSolis - Mau len lich", [], "Đã lưu file mẫu")
+
+    def export_excel(self) -> None:
+        rows = []
+        for row in self.rows:
+            if not is_blank(row):
+                hint = row["key"][-4:] if len(row["key"]) >= 12 else row["keyHint"]
+                # The key itself never leaves the application; the mask is understood as "the one stored under this name".
+                rows.append({**row, "key": f"•••• {hint}".strip() if has_key(row) else "", "startAt": parse_start(row["startAt"]) or ""})
+        if rows:
+            self._write_excel(f"LiveSolis - Lich phat {datetime.now():%Y-%m-%d %Hh%M}", rows, f"Đã xuất {len(rows)} live, không kèm khóa luồng")
+
+    @staticmethod
+    def dropped_file(event) -> str:
+        urls = event.mimeData().urls()
+        path = urls[0].toLocalFile() if len(urls) == 1 else ""
+        return path if is_schedule_file(path) else ""
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802 - Qt naming
+        if self.dropped_file(event) and self.loaded and not self.locked:
+            event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        path = self.dropped_file(event)
+        if path:
+            event.acceptProposedAction()
+            QTimer.singleShot(0, lambda: self.import_excel(path))  # let the drag end before a window opens
+
     def duplicate(self) -> None:
         numbers = [number for number in self.selected_numbers() if not is_blank(self.rows[number])]
         if self.locked or not numbers:
@@ -854,7 +982,7 @@ class BatchPage(QWidget):
             columns.setdefault(column, []).append(view_row)
         columns = {column: rows for column, rows in columns.items() if len(rows) > 1 and self.row_at(rows[0])}
         if self.locked or not columns:
-            self.notice = "Chọn từ hai ô trở lên trong một cột rồi bấm Điền xuống."
+            self.notice = "Chọn từ hai ô trở lên trong một cột rồi bấm Ctrl+D."
             self.render_side()
             return
         self.snapshot()
@@ -1038,7 +1166,12 @@ class BatchPage(QWidget):
         self.render_side()
 
     def load(self, result: dict[str, Any]) -> None:
-        if self.dirty:  # typed before the draft arrived: keep both
+        if self.dirty and self.loaded:
+            # Changed between a reconnect and this answer: the table on screen is the newer one, whole as it is.
+            self.save_timer.start(SAVE_DELAY_MS)
+            self.apply_state(result.get("state") or {})
+            return
+        if self.dirty:  # typed before the first draft arrived: keep both
             mine = [row for row in self.rows if not is_blank(row)]
         else:
             mine = []
@@ -1180,12 +1313,15 @@ class BatchPage(QWidget):
             text = f"Đang lên lịch {self.state.get('done', 0)}/{self.state.get('total') or len(rows)}"
         self.schedule_button.setText(text)
         self.schedule_button.setEnabled(bool(rows) and fresh and not self.locked)
-        self.check_button.setEnabled(online and bool(used) and not self.locked)
+        # Lines are judged by themselves after every change; asking again matters only when something failed.
+        self.check_button.setHidden(not (fresh and (self.state.get("summary") or {}).get("failed")) or self.locked)
         chosen = any(not is_blank(self.rows[number]) for number in self.selected_numbers())
-        for widget, active in ((self.from_videos_button, len(self.rows) < MAX_ROWS), (self.copy_button, chosen), (self.delete_button, bool(self.selected_numbers())),
-                               (self.down_button, len(self.table.selectedIndexes()) > 1), (self.times_button, bool(used)),
-                               (self.undo_button, bool(self.undo_stack)), (self.defaults_button, True)):
+        for widget, active in ((self.excel_button, self.loaded and not self.importing), (self.from_videos_button, len(self.rows) < MAX_ROWS),
+                               (self.delete_button, bool(self.selected_numbers())), (self.copy_action, chosen),
+                               (self.down_action, len(self.table.selectedIndexes()) > 1), (self.times_action, bool(used)),
+                               (self.undo_action, bool(self.undo_stack)), (self.redo_action, bool(self.redo_stack)), (self.defaults_action, True)):
             widget.setEnabled(active and not self.locked)
+        self.export_action.setEnabled(bool(used))
         summary = self.state.get("summary") or {}
         parts = [f"{used}/{MAX_ROWS} live"]
         if fresh:
@@ -1220,9 +1356,9 @@ class BatchPage(QWidget):
         elif summary.get("warnings"):
             tone, text = "warn", " ".join(summary["warnings"])
         elif not any(not is_blank(item) for item in self.rows):
-            text = "Nhập vào dòng trống, dán (Ctrl+V) từ Excel hoặc Google Sheets, hoặc bấm “Thêm từ video…”."
+            text = "Nhập vào dòng trống, dán (Ctrl+V), bấm “Excel” để nhập cả file (có file mẫu), hoặc kéo thả file Excel vào đây."
         else:
-            text = "Bấm vào ô để sửa. Dòng nào báo lỗi, chọn dòng đó để xem lý do."
+            text = "Bấm vào ô để sửa. Chuột phải để nhân đôi, điền giờ, cài đặt chung. Dòng nào báo lỗi, chọn dòng đó để xem lý do."
         background, color = TONES[tone] if tone != "neutral" else (GROUND, MUTED)
         self.message.setStyleSheet(f"background: {background}; color: {color}; padding: 6px 12px; border-radius: 8px; font-size: 12px;")
         metrics = QFontMetrics(self.message.font())

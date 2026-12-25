@@ -30,6 +30,24 @@ Operator's VPS: Windows Server 2012 R2 Datacenter on QEMU, 4 vCPU 2.4 GHz, 8 GB 
 
 Not verified there: network loss and reboot during a live, more than six lives at once, the MSI. Telegram delivery failed on that host because its token is rejected.
 
+### 1.8.0 Excel replaces the table, Drive files are remembered — 2026-12-25
+
+- Tier 1 in parallel groups: 346 backend (6 new), 50 packaging/devtools, 130 client/Qt, audits, both smokes; nothing skipped. The client/Qt group and both smokes were repeated after the last fix below.
+- Tier 2, real window and real engine, cuts of the operator's videos over a local Drive stand-in: a schedule imported, corrected and imported again, then a third time after the engine was killed and restarted. Every import became the whole table, keys were kept by name, and each video was downloaded once in all. The third import first showed four lives instead of two: a table changed right after a reconnect was merged with the old draft (older than this feature, manual edits too). Fixed with a test; repeated with the right result.
+
+Not verified: Server 2012 R2, real Google Drive with this version.
+
+### 1.8.0 Excel import for batch scheduling — 2026-12-25
+
+The choice between adding, updating and replacing described by this entry's first version no longer exists.
+
+
+- Tier 1 in parallel groups: 340 backend, 50 packaging/devtools, 126 client/Qt (27 new, with 400 randomly damaged workbooks; a longer run of the same test, 24,000 workbooks, found nothing after the one gap it had shown was closed), audits, both smokes (now with an Excel import); nothing skipped. After the last cosmetic edits the client/Qt and packaging groups and both smokes were repeated.
+- Real Excel (Office 16) on this machine: the template opened without repair, its formulas calculated to the stored results, lists and validation accepted typed values. A template filled by Excel (typed cells and date/time formulas) was imported in the real window with the real engine over loopback ingest: 4 good lines imported, 1 bad one refused; 3 lives started 0.05-0.12 s after their time and played (timed 8 s, a folder 24/7 stopped by hand, a two-video single pass), 1 was saved for a manual start; no key in any file of the engine. The CSV saved by Excel gave the same rows except seconds, which that format drops when the cell does not show them.
+- Toolbar reduced to three buttons afterwards (interface only): 127 client/Qt (1 new), 50 packaging/devtools and both smokes repeated; the engine was not touched.
+
+Not verified: Server 2012 R2, Google Sheets and LibreOffice exports (only hand-made files in their style), a packaged build.
+
 ### 1.8.0 LiveSolis name and logo, no log page — 2026-12-25
 
 - Tier 1 in parallel groups: 340 backend, 50 packaging/devtools (1 new), 99 client/Qt (3 new; the 2 tests of the removed log page went with it), audits; nothing skipped. Both smokes first failed because they expected 5 pages; with the expected number set to 4 they pass.

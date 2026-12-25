@@ -226,6 +226,96 @@ class DriveFetchTests(unittest.IsolatedAsyncioTestCase):
         third = (await self.engine.execute("drive-fetch-add", {"urls": [url]}))["items"][0]
         self.assertEqual((await self.settle([third["id"]]))[third["id"]]["status"], "ready")
 
+    async def restart(self) -> None:
+        """The engine stops and starts again on the same data."""
+        await self.queue.close()
+        self.engine = StreamingEngine(self.root / "streams.json", FFMPEG, self.root / "logs", self.engine.manager.emit)
+        self.queue = self.engine.drive_fetch
+
+    async def fetch(self, *urls: str) -> list[dict]:
+        items = (await self.engine.execute("drive-fetch-add", {"urls": list(urls)}))["items"]
+        settled = await self.settle([item["id"] for item in items])
+        return [settled[item["id"]] for item in items]
+
+    async def test_a_downloaded_video_is_found_again_after_a_restart(self) -> None:
+        url = self.lab.add("againXXXXXXXXX", path=self.good, name="again.mp4")
+        first = (await self.fetch(url))[0]
+        asked = self.lab.files["againXXXXXXXXX"].requests
+        await self.restart()
+        same = "https://drive.google.com/uc?export=download&id=againXXXXXXXXX"  # another way to write the same link
+        again = (await self.fetch(same))[0]
+        self.assertEqual((again["status"], again["path"], again["durationMs"]), ("ready", first["path"], first["durationMs"]))
+        self.assertEqual(self.lab.files["againXXXXXXXXX"].requests, asked)  # Drive was not even asked
+        self.assertEqual([path.name for path in self.videos.iterdir()], ["again.mp4"])
+        # Changed or deleted since: what the index says no longer holds.
+        await self.restart()
+        Path(first["path"]).write_bytes(b"something else")
+        fresh = (await self.fetch(url))[0]
+        self.assertEqual((fresh["status"], Path(fresh["path"]).name), ("ready", "again (2).mp4"))
+        self.assertEqual(Path(first["path"]).read_bytes(), b"something else")  # never overwritten or removed
+        await self.restart()
+        Path(fresh["path"]).unlink()
+        self.assertEqual((await self.fetch(url))[0]["status"], "ready")
+
+    async def test_videos_downloaded_by_older_versions_are_recognised(self) -> None:
+        url = self.lab.add("olderXXXXXXXXX", path=self.good, name="older.mp4")
+        self.videos.mkdir(parents=True, exist_ok=True)
+        (self.videos / "older.mp4").write_bytes(self.good.read_bytes())
+        found = (await self.fetch(url))[0]
+        self.assertEqual((found["status"], [path.name for path in self.videos.iterdir()]), ("ready", ["older.mp4"]))
+        spec = self.lab.files["olderXXXXXXXXX"]
+        self.assertEqual((spec.requests, spec.range_requests), (1, 1))  # only the one-byte link check
+        # Same name and size but not a video: downloaded beside it.
+        broken = self.lab.add("brokenXXXXXXXX", path=self.good_b, name="broken.mp4")
+        (self.videos / "broken.mp4").write_bytes(b"x" * self.good_b.stat().st_size)
+        self.assertEqual(Path((await self.fetch(broken))[0]["path"]).name, "broken (2).mp4")
+
+    async def test_two_links_to_one_file_download_it_once(self) -> None:
+        url = self.lab.add("twiceXXXXXXXXX", path=self.good, name="twice.mp4")
+        items = await self.fetch(url, "https://drive.google.com/open?id=twiceXXXXXXXXX", url)
+        self.assertEqual({item["path"] for item in items}, {str(self.videos / "twice.mp4")})
+        self.assertEqual([path.name for path in self.videos.iterdir()], ["twice.mp4"])
+
+    async def test_a_waiting_twin_downloads_when_the_first_is_cancelled(self) -> None:
+        url = self.lab.add("cancelXXXXXXXX", path=self.good, name="cancel.mp4", rate=60_000)
+        first, second = (await self.engine.execute("drive-fetch-add", {"urls": [url, url]}))["items"]
+        deadline = time.monotonic() + 20
+        while self.queue.snapshot([first["id"]])[0]["status"] != "downloading" and time.monotonic() < deadline:
+            await asyncio.sleep(0.05)
+        self.lab.files["cancelXXXXXXXX"].rate = 0
+        await self.engine.execute("drive-fetch-cancel", {"ids": [first["id"]]})
+        self.assertEqual((await self.settle([second["id"]]))[second["id"]]["status"], "ready")
+        self.assertEqual([path.name for path in self.videos.iterdir()], ["cancel.mp4"])
+
+    async def test_a_damaged_or_read_only_index_only_costs_a_download(self) -> None:
+        url = self.lab.add("indexXXXXXXXXX", path=self.good, name="index.mp4")
+        index = self.root / "drive-library.json"
+        for content in ("{", "[]", '{"files": {"indexXXXXXXXXX": 5}}', '{"files": {"indexXXXXXXXXX": {"name": "..\\\\x.mp4", "size": 1, "mtimeNs": 1}}}'):
+            await self.restart()
+            index.write_text(content, encoding="utf-8")
+            self.assertEqual((await self.fetch(url))[0]["status"], "ready", content)
+        await self.restart()
+        with patch.object(drive_fetch, "write_json_atomic", side_effect=PermissionError("read only")):
+            other = self.lab.add("writeXXXXXXXXX", path=self.good_b, name="write.mp4")
+            self.assertEqual((await self.fetch(other))[0]["status"], "ready")
+
+    async def test_a_single_live_uses_a_video_that_is_already_here(self) -> None:
+        url = self.lab.add("singleXXXXXXXX", path=self.good, name="single.mp4")
+        first = (await self.fetch(url))[0]
+        asked = self.lab.files["singleXXXXXXXX"].requests
+        await self.engine.initialize()
+        try:
+            stream = {"name": "Đơn", "video": "", "streamKey": "abcd-efgh-1234", "schedule": False, "startAt": format_start_at(datetime.now()),
+                      "duration": "00:10:00", "run247": False, "mode": "Copy", "bitrate": "20M", "playbackMode": "repeat_duration"}
+            await self.engine.queue_drive_stream({"stream": stream, "url": url, "clientId": "drive-single-again"})
+            deadline = time.monotonic() + 20
+            while not self.engine.manager.streams and time.monotonic() < deadline:
+                await asyncio.sleep(0.05)
+            self.assertEqual([item.config.video for item in self.engine.manager.streams.values()], [first["path"]])
+            self.assertEqual(self.lab.files["singleXXXXXXXX"].requests, asked)
+        finally:
+            await self.engine.close(preserve_sessions=False)
+
     async def test_fetched_videos_make_a_valid_playlist(self) -> None:
         await self.engine.manager.initialize()
         try:

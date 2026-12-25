@@ -158,6 +158,12 @@ One key, one live: `StreamManager.start` (`STREAM_KEY_IN_USE`) and the row check
 
 The table (`streamnexa_ui/batch.py`) never scrolls: rows that do not fit are on the next page. Cells that open a window (video, start) are drawn as buttons; lists and windows open by click only on a line that has a name. Keys leave the desktop's memory once the engine confirms them and never reach the clipboard.
 
+Downloaded Drive files are remembered in `drive-library.json` (`DriveLibrary`: Drive file id -> name, size, modification time in the video folder), so a link used again by another live, an edited row, a repeated import or after a restart takes the existing file once it passes the usual check, without asking Drive. A file downloaded before the index existed is recognised by the exact name and size Drive reports. A changed or deleted file, or a lost index, only means a new download beside it; existing files are never overwritten or removed. Links to one file wait for each other, so it is downloaded once. A single live started from a link uses the same index.
+
+A table changed between a reconnect and the arrival of the stored draft wins as a whole; the two are merged only before the very first draft of the window has arrived.
+
+Excel import and export live in the UI alone; the engine has no command for them. File -> `workbook.read` -> `schedule_file.understand` -> `build_plan` -> (window only when a line is wrong) -> the table is replaced as one undoable change -> the usual `batch-save`, so the engine judges and seals imported rows like typed ones, and nothing starts before `batch-schedule`. Nothing is merged with the old table except the stored key: a live without a key in the file takes over the row uid, hence the sealed key, of the live of that name. An export carries a key mask, never a key. Files are kept in `data/excel`.
+
 ## Machine window (1.8.0)
 
 The UI process measures the machine every 2 s on its own thread and writes one line to `logs/thong-so-may_YYYYMMDD.log` every 10 s while FFmpeg runs, else every 60 s (newest 14 files kept; the engine's storage maintenance does not touch them). It exists only while the UI is open; the engine neither needs nor feeds it. Live names, speed and lag come from the UI's last `state`: `speedNow`/`lagNowMs` cover the last 10 s of media (`RuntimeStream.pace_now`), are sent about every 2 s, also while a connection hangs (`_watch_health`), and lead the window; `speed`/`lagMs` stay the slower figures of the speed guard. The on-screen log is hidden until "Hiện log"; the file is always written.  keys, links and FFmpeg command lines are never read. An unreadable figure shows "?" and hides nothing else. Failures never reach the lives.
@@ -176,6 +182,7 @@ All paths below are relative to the active data root.
 
 | Artifact | Writer/reader | Content/sensitivity | Durability |
 |---|---|---|---|
+| `drive-library.json` | Drive fetch queue | Which video in the library belongs to which Drive file; may be lost without harm |
 | `batch-draft.json` | batch scheduler | Rows not scheduled yet; keys sealed with machine-scope DPAPI |
 | `streams.json` | config store | Stream config; keys sealed with machine-scope DPAPI (`StreamKeyProtected`), legacy plaintext migrated on load in primary and `.bak`; **sensitive**; protected DACL on primary/`.bak` | temp+fsync+replace; validated `.bak`; legacy schema accepted |
 | `runtime-state.json` | session store | desired state, session IDs, deadlines, media checkpoints; no stream key/process handles | atomic replace + `.bak` recovery |

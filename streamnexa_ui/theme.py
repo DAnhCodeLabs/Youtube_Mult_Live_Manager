@@ -111,6 +111,12 @@ QLineEdit:disabled, QDateTimeEdit:disabled, QSpinBox:disabled, QComboBox:disable
 QLineEdit#searchField {{ padding-left: 34px; }}
 QComboBox::drop-down, QDateTimeEdit::drop-down {{ border: none; width: 26px; }}
 QSpinBox::up-button, QSpinBox::down-button {{ width: 18px; border: none; }}
+QMenu {{ background: {SURFACE}; border: 1px solid {BORDER_STRONG}; padding: 6px; }}
+QMenu::item {{ padding: 8px 22px 8px 14px; border-radius: 6px; color: {TEXT}; }}
+QMenu::item:selected {{ background: {ACCENT_SOFT}; }}
+QMenu::item:disabled {{ color: #9AA8B9; }}
+QMenu::separator {{ height: 1px; background: {BORDER}; margin: 5px 8px; }}
+QPushButton::menu-indicator {{ subcontrol-origin: padding; subcontrol-position: right center; right: 8px; width: 9px; }}
 QCheckBox {{ spacing: 8px; font-weight: 600; }}
 
 QTableView {{ background: {SURFACE}; border: none; border-radius: 10px; gridline-color: transparent;
